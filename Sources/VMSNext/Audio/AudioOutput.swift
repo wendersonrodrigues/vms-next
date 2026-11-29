@@ -87,6 +87,18 @@ final class AudioFocus: ObservableObject {
 
     @Published private(set) var owner: UUID?
 
+    /// Quantos botões de som estão na tela por fonte (as duas metades de um split usam o mesmo id).
+    private var buttons: [UUID: Int] = [:]
+
+    func buttonAppeared(_ id: UUID) { buttons[id, default: 0] += 1 }
+
+    /// Só solta o som quando o último botão dessa fonte sai da tela.
+    func buttonDisappeared(_ id: UUID) {
+        let count = max((buttons[id] ?? 1) - 1, 0)
+        buttons[id] = count == 0 ? nil : count
+        if count == 0 { release(id) }
+    }
+
     func take(_ id: UUID) { owner = id }
 
     func release(_ id: UUID) {

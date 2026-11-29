@@ -38,6 +38,8 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: [.option, .command])
             .disabled(ui == nil)
+            Divider()
+            CompactModeMenuItem()
         }
     }
 
@@ -45,5 +47,18 @@ struct AppCommands: Commands {
         Button(mode.title) { ui?.mode = mode }
             .keyboardShortcut(key)
             .disabled(ui == nil)
+    }
+}
+
+/// "Modo coluna" no menu Mosaico (precisa do openWindow do ambiente, como o menu Ajuda).
+struct CompactModeMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+    @ObservedObject private var vault = Vault.shared
+
+    var body: some View {
+        Button("Modo coluna") { enterCompactMode(openWindow: openWindow, dismissWindow: dismissWindow) }
+            .keyboardShortcut("k", modifiers: [.option, .command])
+            .disabled(!vault.isUnlocked)
     }
 }

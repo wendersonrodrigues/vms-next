@@ -74,12 +74,92 @@ final class LayerHostView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) não suportado") }
 
+    // MARK: Hospedagem da camada
+    // Uma CALayer só fica num lugar. Vários hosts podem querer a mesma camada (mosaico, coluna, janela fechada que
+    // o SwiftUI ainda mantém viva): o mais recente vence e, quando ele sai da janela, devolve ao anterior vivo.
+
+    /// Camada que este host está disputando (mesmo quando outro host está com ela no momento).
+    private var hosted: AVSampleBufferDisplayLayer?
+    private var windowObservers: [NSObjectProtocol] = []
+
+    /// Hosts de cada camada, do mais antigo ao mais recente (referências fracas).
+    private struct Box { weak var host: LayerHostView? }
+    private static var registry: [ObjectIdentifier: [Box]] = [:]
+
+    private var isLive: Bool { window?.isVisible == true }
+    private var hasVideo: Bool { hosted.map { $0.superlayer === clip } ?? false }
+
+    private static func hosts(of layer: AVSampleBufferDisplayLayer) -> [LayerHostView] {
+        let key = ObjectIdentifier(layer)
+        let alive = (registry[key] ?? []).compactMap(\.host).filter { $0.hosted === layer }
+        registry[key] = alive.map { Box(host: $0) }
+        return alive
+    }
+
+    private func register(_ layer: AVSampleBufferDisplayLayer, mostRecent: Bool) {
+        var list = Self.hosts(of: layer).filter { $0 !== self }
+        if mostRecent { list.append(self) } else { list.insert(self, at: 0) }
+        Self.registry[ObjectIdentifier(layer)] = list.map { Box(host: $0) }
+    }
+
     func host(_ video: AVSampleBufferDisplayLayer) {
+        if hosted !== video {
+            hosted = video
+            clip.sublayers?.forEach { $0.removeFromSuperlayer() }
+            // Janela invisível (fechada, mas viva) não rouba a camada de quem está na tela.
+            let stale = window != nil && !isLive && Self.hosts(of: video).contains { $0.hasVideo && $0.isLive }
+            register(video, mostRecent: !stale)
+            if !stale { attach(video) }
+            return
+        }
+        // Mesma camada: um host fora de uso só a pega de volta se ninguém vivo está com ela.
+        guard video.superlayer !== clip else { return }
+        let others = Self.hosts(of: video).contains { $0 !== self && $0.hasVideo && $0.isLive }
+        if window != nil, !isLive, others { return }
+        register(video, mostRecent: true)
+        attach(video)
+    }
+
+    private func attach(_ video: AVSampleBufferDisplayLayer) {
         guard video.superlayer !== clip else { return }
         video.removeFromSuperlayer()
-        clip.sublayers?.forEach { $0.removeFromSuperlayer() }
         clip.addSublayer(video)
         needsLayout = true
+    }
+
+    /// Entrega a camada ao host mais recente que ainda está numa janela visível.
+    private func handBack() {
+        guard let video = hosted, hasVideo else { return }
+        if let next = Self.hosts(of: video).last(where: { $0 !== self && $0.isLive }) {
+            next.attach(video)
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        windowObservers = []
+        guard let window else { handBack(); return }
+        // Voltou a uma janela: é o mais recente de novo e pega a camada.
+        if let video = hosted {
+            register(video, mostRecent: true)
+            attach(video)
+        }
+        let center = NotificationCenter.default
+        windowObservers.append(center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handBack() }
+        })
+        // Janela que volta à frente (ex.: o app completo reaberto): pega a camada se o dono atual não está na tela.
+        windowObservers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let video = self.hosted, !self.hasVideo else { return }
+                let holder = Self.hosts(of: video).first { $0.hasVideo }
+                if holder?.isLive != true {
+                    self.register(video, mostRecent: true)
+                    self.attach(video)
+                }
+            }
+        })
     }
 
     override func layout() {

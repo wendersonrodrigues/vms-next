@@ -130,6 +130,7 @@ struct MenuBarPanel: View {
     @ObservedObject private var background = BackgroundSettings.shared
     @EnvironmentObject private var store: CameraStore
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     private var connectedDevices: Int {
         alarms.deviceStatus.values.filter { $0 == String(localized: "Recebendo alertas") }.count
@@ -247,6 +248,11 @@ struct MenuBarPanel: View {
             .disabled(!vault.isUnlocked)
 
             cameraMenu
+
+            iconButton("rectangle.portrait.righthalf.inset.filled", String(localized: "Modo coluna")) {
+                enterCompactMode(openWindow: openWindow, dismissWindow: dismissWindow)
+            }
+            .disabled(!vault.isUnlocked)
 
             Menu {
                 Toggle("Abrir junto com o Mac", isOn: Binding(

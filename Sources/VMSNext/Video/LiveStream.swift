@@ -419,3 +419,13 @@ final class FrameTap: @unchecked Sendable {
         handler?(data, codec)
     }
 }
+
+extension LiveStream {
+    /// Parado ou caído sem nova tentativa: um quadro que reaparece deve reconectar (mesmo não sendo o primeiro).
+    var needsStart: Bool {
+        switch status {
+        case .idle, .needsPassword, .failed(_, retrying: false): return true
+        case .connecting, .playing, .failed: return false
+        }
+    }
+}

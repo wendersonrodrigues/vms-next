@@ -22,7 +22,7 @@ struct VMSNextApp: App {
             Group {
                 if vault.isUnlocked {
                     ContentView()
-                        .frame(minWidth: 960, minHeight: 600)
+                        .frame(minWidth: 640, minHeight: 600)
                         // Listas e formulários sem o fundo do sistema: aparece o fundo do tema.
                         .scrollContentBackground(.hidden)
                         .background(Theme.background)
@@ -53,6 +53,24 @@ struct VMSNextApp: App {
                     .disabled(!vault.isUnlocked)
             }
         }
+
+        // Modo coluna: só as câmeras empilhadas, encostadas na lateral da tela (veja Compact/).
+        Window("Coluna de câmeras", id: "compact") {
+            Group {
+                if vault.isUnlocked {
+                    CompactColumnView()
+                } else {
+                    LoginView(vault: vault)
+                }
+            }
+            .environmentObject(store)
+            .tint(Theme.accent)
+            .onAppear { background.windowOpened() }
+            .onDisappear { background.windowClosed() }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 300, height: (NSScreen.main?.visibleFrame.height ?? 800) - 16)
 
         Window("Ajuda do VMS Next", id: "help") {
             HelpView()

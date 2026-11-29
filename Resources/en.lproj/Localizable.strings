@@ -1791,3 +1791,38 @@
 /* Ajuda 1.6.0 */
 "Cada mosaico (todas as câmeras e cada NVR) guarda o modelo de tela escolhido nele." = "Each grid (all cameras and each NVR) keeps the layout chosen for it.";
 "Com a linha do tempo ampliada, arraste para os lados, use ‹ › ao lado do zoom ou a barra embaixo dela para andar pelo dia." = "With the timeline zoomed in, drag it sideways, use ‹ › next to the zoom or the bar below it to move through the day.";
+
+/* Modo coluna */
+"Coluna de câmeras" = "Camera column";
+"Manter na frente dos outros apps" = "Keep in front of other apps";
+"Voltar ao app completo" = "Back to the full app";
+"Opções da coluna" = "Column options";
+"Câmeras avulsas" = "Standalone cameras";
+"Encaixar todas na altura" = "Fit all to the height";
+"Nomes sempre visíveis" = "Names always visible";
+"Encostar à direita da tela" = "Snap to the right edge of the screen";
+"Abrir o app completo" = "Open the full app";
+"Sem câmeras" = "No cameras";
+"Não há câmeras neste conjunto." = "There are no cameras in this set.";
+"Expandir" = "Expand";
+"Abrir no app completo" = "Open in the full app";
+"Fechar a câmera expandida (Esc)" = "Close the expanded camera (Esc)";
+"Fechar a câmera expandida" = "Close the expanded camera";
+"HD (vídeo principal): clique para usar o SD, mais leve" = "HD (main stream): click to use SD, which is lighter";
+"SD (vídeo extra, mais leve): clique para usar o HD" = "SD (extra stream, lighter): click to use HD";
+"Parar a gravação no Mac" = "Stop recording on the Mac";
+"Gravar esta câmera no disco do Mac" = "Record this camera to the Mac's disk";
+"Controles de PTZ" = "PTZ controls";
+"Modo coluna" = "Column mode";
+"Modo coluna: as câmeras empilhadas numa coluna à direita da tela, por cima dos outros apps (⌥⌘K)" = "Column mode: the cameras stacked in a column on the right side of the screen, above the other apps (⌥⌘K)";
+
+/* Ajuda do modo coluna */
+"Também dá para trocar pelo tamanho: estreite a janela do app até aparecer o aviso e solte para entrar no modo coluna; alargue a coluna para voltar ao app completo." = "You can also switch by size: narrow the app window until the notice appears and release to enter column mode; widen the column to go back to the full app.";
+"Solte para entrar no modo coluna" = "Release to enter column mode";
+"Solte para voltar ao app completo" = "Release to return to the full app";
+"Abre pelo botão do modo coluna na barra de baixo do mosaico, pelo menu Mosaico › Modo coluna (⌥⌘K) ou pela barra de menus." = "Open it with the column mode button in the bottom bar of the grid, from the Grid › Column mode menu (⌥⌘K), or from the menu bar.";
+"As câmeras ficam empilhadas numa coluna à direita da tela, por cima dos outros apps. O alfinete liga e desliga essa sobreposição." = "The cameras are stacked in a column on the right side of the screen, above other apps. The pin turns this overlay on and off.";
+"A engrenagem escolhe quais câmeras mostrar, encaixar todas na altura e deixar os nomes sempre visíveis." = "The gear chooses which cameras to show, fit all to the height, and keep the names always visible.";
+"Clique numa câmera para expandi-la ao lado, com zoom (roda do mouse ou pinça), som, falar, HD/SD, foto, gravar no Mac e PTZ." = "Click a camera to expand it beside the column, with zoom (mouse wheel or pinch), sound, talk, HD/SD, photo, recording on the Mac and PTZ.";
+"Clique de novo, no X ou em Esc para fechar a câmera expandida. O botão de quadradinhos volta ao app completo." = "Click again, the X or Esc to close the expanded camera. The squares button goes back to the full app.";
+"Esta câmera não mandou som" = "This camera sent no sound";

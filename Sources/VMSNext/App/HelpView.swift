@@ -34,6 +34,14 @@ struct HelpView: View {
                     String(localized: "PTZ: o botão PTZ do quadro abre o controle no pé da lista de câmeras, com setas, zoom, foco, presets e ronda."),
                     String(localized: "Câmeras duplas: botão direito → Dividir em duas (split virtual)."),
                 ])
+                section(String(localized: "Modo coluna"), [
+                    String(localized: "Abre pelo botão do modo coluna na barra de baixo do mosaico, pelo menu Mosaico › Modo coluna (⌥⌘K) ou pela barra de menus."),
+                    String(localized: "As câmeras ficam empilhadas numa coluna à direita da tela, por cima dos outros apps. O alfinete liga e desliga essa sobreposição."),
+                    String(localized: "A engrenagem escolhe quais câmeras mostrar, encaixar todas na altura e deixar os nomes sempre visíveis."),
+                    String(localized: "Clique numa câmera para expandi-la ao lado, com zoom (roda do mouse ou pinça), som, falar, HD/SD, foto, gravar no Mac e PTZ."),
+                    String(localized: "Clique de novo, no X ou em Esc para fechar a câmera expandida. O botão de quadradinhos volta ao app completo."),
+                    String(localized: "Também dá para trocar pelo tamanho: estreite a janela do app até aparecer o aviso e solte para entrar no modo coluna; alargue a coluna para voltar ao app completo."),
+                ])
                 section(String(localized: "Gravações"), [
                     String(localized: "Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Clique num ponto para assistir dali."),
                     String(localized: "Com a linha do tempo ampliada, arraste para os lados, use ‹ › ao lado do zoom ou a barra embaixo dela para andar pelo dia."),

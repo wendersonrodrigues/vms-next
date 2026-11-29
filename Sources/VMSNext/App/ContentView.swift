@@ -4,10 +4,13 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject private var store: CameraStore
     @StateObject private var ui = ContentUIState()
+    @StateObject private var resize = MainResizeModel()
     @ObservedObject private var alarms = AlarmCenter.shared
     @ObservedObject private var layouts = ViewLayoutStore.shared
     @ObservedObject private var rotation = RotationStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         // A coluna de ícones fica fora da barra lateral: o botão de esconder a barra só esconde a lista de câmeras.
@@ -26,6 +29,19 @@ struct ContentView: View {
             // Barra do topo com as cores do tema (não o cinza do sistema).
             .toolbarBackground(Theme.surface, for: .windowToolbar)
             .toolbarBackground(.visible, for: .windowToolbar)
+        }
+        .background(MainWindowResizeWatcher(model: resize))
+        .overlay {
+            if resize.wouldCompact {
+                ModeSwitchHint(symbol: "rectangle.portrait.righthalf.inset.filled", text: "Solte para entrar no modo coluna")
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: resize.wouldCompact)
+        .onAppear {
+            resize.enterCompact = { frame in
+                enterCompactMode(openWindow: openWindow, dismissWindow: dismissWindow, frame: frame)
+            }
         }
         .onChange(of: ui.mode) { old, new in
             if new == .events { alarms.markAllRead() }
@@ -65,7 +81,17 @@ struct ContentView: View {
             ui.gridSelection = focusedCamera.map { camera in camera.group.map { .group($0) } ?? .all }
         }
         .onChange(of: alarms.openEventsRequested) { openEventsIfRequested() }
-        .onAppear { openEventsIfRequested() }
+        .onAppear {
+            openEventsIfRequested()
+            // App fechado no modo coluna: reabre nele (uma vez por execução; quem voltou ao completo não é puxado de novo).
+            let compact = CompactSettings.shared
+            if !compact.launchHandled {
+                compact.launchHandled = true
+                if AppPreferences.shared.restoreState && compact.wasCompact {
+                    enterCompactMode(openWindow: openWindow, dismissWindow: dismissWindow)
+                }
+            }
+        }
         .sheet(isPresented: $ui.editingRotation) {
             RotationEditor()
         }
@@ -787,6 +813,10 @@ struct ContentView: View {
             .buttonStyle(.hover)
             .help(rotation.running ? String(localized: "Parar o rodízio de telas") : String(localized: "Passa sozinho pelas telas escolhidas (Tour do VMS antigo) · ⌥⌘R"))
             BarButton(icon: "slider.horizontal.3", help: String(localized: "Escolher as telas e o tempo do rodízio")) { ui.editingRotation = true }
+            BarButton(icon: "rectangle.portrait.righthalf.inset.filled",
+                      help: String(localized: "Modo coluna: as câmeras empilhadas numa coluna à direita da tela, por cima dos outros apps (⌥⌘K)")) {
+                enterCompactMode(openWindow: openWindow, dismissWindow: dismissWindow)
+            }
         }
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.s)

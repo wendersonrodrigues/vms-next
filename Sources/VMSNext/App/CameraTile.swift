@@ -117,7 +117,7 @@ struct CameraTile: View {
                 .accessibilityLabel("PTZ")
                 .accessibilityAddTraits(ptzActive ? .isSelected : [])
             }
-            if stream.hasAudio, part != .bottom {
+            if stream.hasAudio {
                 SpeakerButton(id: stream.audioID, setAudio: stream.setAudio)
                     .buttonStyle(.hover)
                     .font(.caption)
@@ -152,7 +152,7 @@ struct CameraTile: View {
                 }
             }
             Spacer()
-            if stream.hasAudio, part != .bottom {
+            if stream.hasAudio {
                 SpeakerButton(id: stream.audioID, setAudio: stream.setAudio)
                     .buttonStyle(.hover)
                     .font(.system(size: 20))
