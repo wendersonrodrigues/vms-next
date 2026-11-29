@@ -1,5 +1,13 @@
 # Novidades
 
+## 1.7.0 — 29/11/2026
+
+- **Modo coluna**: as câmeras empilhadas numa coluna estreita encostada na lateral da tela, por cima dos outros apps, só com as imagens (vídeo leve, SD). O alfinete deixa a coluna na frente ou não; a engrenagem escolhe quais câmeras mostrar (todas, só as avulsas ou um NVR), encaixar todas na altura e nomes sempre visíveis. Abre pelo botão na barra de baixo do mosaico, em Mosaico › Modo coluna (⌥⌘K), pela barra de menus, ou estreitando a janela do app até aparecer o aviso; alargar a coluna volta ao app completo. Se o app for fechado no modo coluna, reabre nele.
+- **Câmera expandida**: um clique numa câmera da coluna a abre grande ao lado, com zoom, som, falar pela câmera, HD/SD, foto, gravar no Mac e PTZ; clique de novo, X ou Esc fecham.
+- **Miniaturas da coluna**: zoom pela roda do mouse sem precisar abrir a câmera; ao passar o mouse, selo SD e botão de som em todas as câmeras (quando o vídeo SD não traz áudio, o som vem do vídeo principal enquanto estiver ligado).
+- **Split**: o som (e, na tela única, o microfone) aparece nas duas metades da câmera dividida.
+- Correção: as câmeras não ficam mais pretas ao entrar no modo coluna depois de voltar ao app completo.
+
 ## 1.6.0 — 11/11/2026
 
 - **PTZ direto nas câmeras ONVIF que só o NVR conseguia mover** (como a Yoosee): o app manda os comandos como o NVR manda (no endereço de PTZ que a câmera informa, sem login quando ela recusa o login, e para com um movimento de velocidade zero). Sem precisar de NVR. Se a câmera não responder, o PTZ vai pelo canal do NVR ligado a ela.

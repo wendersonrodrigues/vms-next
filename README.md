@@ -158,7 +158,7 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 - **Arrastar e soltar** câmeras da lista para os quadros; cada modelo guarda as posições.
 - **Modelos personalizados**: grade de até 6 × 6 com quadros juntados.
 - **Rodízio de telas** (Tour): passa sozinho pelas telas escolhidas, com tempo ajustável.
-- **Split virtual** para câmeras duplas: uma imagem vira dois quadros (cima e baixo) com um só vídeo da câmera, nomes próprios e o nome oficial sempre junto.
+- **Split virtual** para câmeras duplas: uma imagem vira dois quadros (cima e baixo) com um só vídeo da câmera, nomes próprios e o nome oficial sempre junto; o som aparece nas duas metades.
 - Barra embaixo de cada quadro do mosaico: nome (e a câmera ligada, nas metades do split), **PTZ**, **som** e **expandir**.
 - **Zoom digital** em cada quadro e na câmera em tela cheia: **roda do mouse** mirando onde o mouse está, botões, pinça no trackpad e arrastar.
 - Câmera em tela cheia com barra de baixo: **som**, **conversa pela câmera** (microfone do Mac no alto-falante dela), **HD/SD**, **foto**, **Gravar** e **PTZ**.
@@ -168,6 +168,12 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 - **Câmeras ONVIF** (outras marcas): ao vivo, HD/SD, foto, gravação no Mac e **PTZ**, inclusive nas câmeras que só aceitam o PTZ do jeito do NVR (como a Yoosee).
 - **Modelo de tela por mosaico**: todas as câmeras e cada NVR guardam o modelo escolhido nele.
 - Vídeo H.264 e H.265 por RTSP ou pelo protocolo Xiongmai, com reconexão automática.
+
+### Modo coluna
+- As câmeras ficam empilhadas numa **coluna estreita na lateral da tela**, por cima dos outros apps, só com as imagens (vídeo leve, SD); o alfinete deixa a coluna na frente ou não, e a engrenagem escolhe quais câmeras mostrar.
+- Um clique numa câmera da coluna a abre **grande ao lado**, com zoom, som, falar pela câmera, HD/SD, foto, gravar no Mac e PTZ; clique de novo, X ou Esc fecham.
+- Nas miniaturas: **zoom pela roda do mouse** e, ao passar o mouse, selo SD e **botão de som**.
+- Troca de modo pelo tamanho da janela (estreitar até aparecer o aviso; alargar volta ao app completo) ou por **⌥⌘K**, em Mosaico › Modo coluna.
 
 ### Gravações
 - A câmera vem da lista ao lado e a busca do dia é automática.
