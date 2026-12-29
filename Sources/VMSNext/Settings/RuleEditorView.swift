@@ -112,14 +112,13 @@ struct RuleEditorView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-            Picker(selection: $draft.kind) {
-                Text("Área de aviso").tag(RuleDraft.Kind.area)
-                Text("Linha de aviso").tag(RuleDraft.Kind.line)
+            LabeledContent {
+                Segments(String(localized: "Tipo"), selection: $draft.kind,
+                         [Segment(RuleDraft.Kind.area, String(localized: "Área de aviso")),
+                          Segment(RuleDraft.Kind.line, String(localized: "Linha de aviso"))])
             } label: {
                 FieldLabel(String(localized: "Tipo"), original: "alertArea / Cordão")
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 420)
 
             if draft.kind == .area {
                 HStack(spacing: 8) {
@@ -139,7 +138,7 @@ struct RuleEditorView: View {
                     Text("Sentido 1").tag(0)
                     Text("Sentido 2").tag(1)
                 } label: {
-                    FieldLabel("Cruzamento", original: "AlarmDirect")
+                    FieldLabel(String(localized: "Cruzamento"), original: "AlarmDirect")
                 }
                 .frame(maxWidth: 420)
                 Text("Alerta quando uma pessoa cruzar a linha. Arraste as pontas para ajustar.")
@@ -233,7 +232,7 @@ struct RuleEditorView: View {
             }
         }
         .aspectRatio(size, contentMode: .fit)
-        .background(Color.black)
+        .background(Theme.stage)
         .clipShape(RoundedRectangle(cornerRadius: Radius.small))
     }
 

@@ -13,6 +13,16 @@ extension Recording.Kind {
         }
     }
 
+    /// Ícone de cada tipo, na linha do tempo e na etiqueta do vídeo.
+    var icon: String {
+        switch self {
+        case .alarm: return "light.beacon.max"
+        case .motion: return "figure.run"
+        case .regular: return "record.circle"
+        case .manual, .other: return "video"
+        }
+    }
+
     /// Ordem das faixas: o que mais interessa (alarme) em cima.
     static let timelineOrder: [Recording.Kind] = [.alarm, .motion, .manual, .regular, .other]
 }
@@ -23,6 +33,10 @@ final class TimelineHover: ObservableObject {
     /// Arrastando a linha do tempo ampliada para os lados: onde o mouse estava e se já virou arrasto.
     var dragX: CGFloat?
     var panning = false
+    /// Faixa (ou régua) sob o mouse, para refazer o balão quando o zoom muda com o mouse parado.
+    var target: (rowID: String?, x: CGFloat, width: CGFloat)?
+    /// Onde a linha do tempo fica no espaço do balão.
+    var frame = CGRect.zero
 }
 
 /// Parte do dia mostrada na linha do tempo (zoom). Compartilhada pelas linhas dos canais do NVR.
@@ -34,6 +48,9 @@ final class TimelineZoom: ObservableObject {
     /// Início e duração da janela visível, em segundos desde a meia-noite.
     @Published private(set) var start: TimeInterval = 0
     @Published private(set) var span: TimeInterval = day
+
+    /// Os zooms prontos: 24 h, 6 h, 1 h e 15 min.
+    static let presets: [TimeInterval] = [day, 6 * 3600, 3600, 15 * 60]
 
     var isZoomed: Bool { span < Self.day - 1 }
     var atStart: Bool { start <= 0.5 }
@@ -49,7 +66,11 @@ final class TimelineZoom: ObservableObject {
 
     func pan(by seconds: TimeInterval) { set(start: start + seconds, span: span) }
 
-    func reset() { set(start: 0, span: Self.day) }
+    /// Mostra uma janela deste tamanho com o momento no meio, sem passar das pontas do dia.
+    func show(span newSpan: TimeInterval, around second: TimeInterval) {
+        let clamped = min(max(newSpan, Self.minimumSpan), Self.day)
+        set(start: second - clamped / 2, span: clamped)
+    }
 
     /// Onde a agulha estava no último aviso: só segue a agulha quando ela sai sozinha da janela (o vídeo andou),
     /// não quando o usuário arrastou a linha para outra hora.
@@ -72,21 +93,30 @@ final class TimelineZoom: ObservableObject {
 
 /// Recebe a roda do mouse sobre a linha do tempo sem roubar cliques e o passar do mouse (só responde a rolagem).
 struct TimelineScrollCatcher: NSViewRepresentable {
+    /// Sobre as faixas dos canais que rolam: a roda na vertical passa para a lista (com ⌘, continua dando zoom).
+    var passesVertical = false
     let onScroll: (_ deltaX: CGFloat, _ deltaY: CGFloat, _ fractionX: CGFloat) -> Void
 
     func makeNSView(context: Context) -> CatcherView {
         let view = CatcherView()
-        view.onScroll = onScroll
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: CatcherView, context: Context) { view.onScroll = onScroll }
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.onScroll = onScroll
+        view.passesVertical = passesVertical
+    }
 
     final class CatcherView: NSView {
         var onScroll: ((CGFloat, CGFloat, CGFloat) -> Void)?
+        var passesVertical = false
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            NSApp.currentEvent?.type == .scrollWheel ? super.hitTest(point) : nil
+            guard let event = NSApp.currentEvent, event.type == .scrollWheel else { return nil }
+            if passesVertical, !event.modifierFlags.contains(.command),
+               abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) { return nil }
+            return super.hitTest(point)
         }
 
         override func scrollWheel(with event: NSEvent) {
@@ -98,397 +128,560 @@ struct TimelineScrollCatcher: NSViewRepresentable {
     }
 }
 
-/// − / + do zoom da linha do tempo e "dia inteiro".
-struct TimelineZoomControls: View {
-    @ObservedObject var zoom: TimelineZoom
-
-    var body: some View {
-        HStack(spacing: Space.xxs) {
-            if zoom.isZoomed {
-                // Para quem não tem roda lateral no mouse: anda meia janela para cada lado (ou arraste a linha).
-                button("chevron.left", help: String(localized: "Voltar na linha do tempo (ou arraste a linha para os lados)")) {
-                    zoom.pan(by: -zoom.span / 2)
-                }
-                .disabled(zoom.atStart)
-                button("chevron.right", help: String(localized: "Avançar na linha do tempo (ou arraste a linha para os lados)")) {
-                    zoom.pan(by: zoom.span / 2)
-                }
-                .disabled(zoom.atEnd)
-                Divider().frame(height: 14)
-            }
-            button("minus.magnifyingglass", help: String(localized: "Reduzir a linha do tempo")) { zoom.zoom(by: 0.5) }
-                .disabled(!zoom.isZoomed)
-            Text(Self.spanText(zoom.span))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44)
-            button("plus.magnifyingglass", help: String(localized: "Ampliar a linha do tempo (ou role a roda do mouse em cima dela)")) { zoom.zoom(by: 2) }
-                .disabled(zoom.span <= TimelineZoom.minimumSpan)
-            button("arrow.left.and.right", help: String(localized: "Mostrar o dia inteiro")) { zoom.reset() }
-                .disabled(!zoom.isZoomed)
-        }
-        .padding(Space.xxs)
-        .background(RoundedRectangle(cornerRadius: Radius.small + 2).fill(Color.primary.opacity(0.05)))
-    }
-
-    static func spanText(_ span: TimeInterval) -> String {
-        span >= 3600 ? String(format: "%.0f h", (span / 3600).rounded()) : String(format: "%.0f min", (span / 60).rounded())
-    }
-
-    private func button(_ icon: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 22, height: 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
-/// Linha do tempo do dia: régua de 0 h a 24 h e uma faixa por tipo de gravação (alarme, movimento, manual,
-/// contínua). Passar o mouse mostra a hora; clicar toca a partir dali. Uma linha marca onde o vídeo está.
-struct RecordingTimeline: View {
-    let day: Date
+/// Uma faixa da linha do tempo: um tipo de gravação ou, no NVR inteiro, um canal com todos os tipos.
+struct TimelineRow: Identifiable {
+    /// nil = faixa de um canal do NVR.
+    let kind: Recording.Kind?
+    /// Canal da faixa (só no NVR inteiro).
+    var channel: Camera? = nil
     let recordings: [Recording]
-    /// Momento do vídeo que está tocando (nil = nada tocando).
-    let playhead: Date?
-    /// Horário do alerta aberto pelo ▶: marca vermelha com sino.
-    var alarm: Date? = nil
     /// Arquivos com tag: ganham uma marquinha em cima do trecho.
     var tagged: Set<String> = []
-    /// Arquivos já baixados no Mac: tom mais claro da cor do tipo, com contorno.
+    /// Arquivos já baixados no Mac: ✓ verde ou, sem espaço para ele, contorno.
     var downloaded: Set<String> = []
-    /// Parte do dia à vista; nil = o dia inteiro, sem zoom.
-    var zoom: TimelineZoom? = nil
-    /// Uma faixa só com todos os tipos (linhas dos canais do NVR).
-    var merged = false
-    /// Régua das horas em cima (desligada nas linhas de baixo do NVR).
-    var showsRuler = true
-    /// Tipo do vídeo que está tocando: as outras faixas ficam apagadas, para saber qual está tocando.
+    /// Instantes marcados com tag.
+    var moments: [TagMoment] = []
+
+    var id: String { channel?.id.uuidString ?? "kind-\(kind?.rawValue ?? "")" }
+}
+
+/// Linha do tempo do dia: a coluna com os nomes, a régua e as faixas. Passar o mouse mostra a hora; clicar toca a
+/// partir dali. Uma linha marca onde o vídeo está, com a hora no alto.
+struct RecordingTimeline: View {
+    static let labelWidth: CGFloat = 118
+    private static let rulerHeight: CGFloat = 26
+    /// Lado do quadrado da marca de tag (o que se vê e onde o clique vale).
+    static let markSize: CGFloat = 14
+
+    let day: Date
+    let rows: [TimelineRow]
+    /// Câmera das faixas por tipo (no NVR inteiro, cada faixa tem o seu canal).
+    var camera: Camera? = nil
+    let rowHeight: CGFloat
+    /// Altura máxima das faixas; acima disso elas rolam e a régua fica parada (canais do NVR).
+    var maxRowsHeight: CGFloat = .infinity
+    @ObservedObject var zoom: TimelineZoom
+    /// Momento do vídeo que está tocando. Só a agulha o observa.
+    let playhead: PlaybackProgress.Second
+    /// Horário do alerta aberto pelo ▶: marca vermelha com sino.
+    var alarm: Date? = nil
+    /// Trecho que está tocando: ganha contorno.
+    var playing: Recording.ID? = nil
+    /// Tipo do vídeo tocando: as outras faixas ficam apagadas, para saber qual está tocando.
     var activeKind: Recording.Kind? = nil
-    /// Clique: o momento, o tipo da faixa clicada (nil fora das faixas) e quantos segundos valem ~8 px, para
-    /// acertar trechos curtos (um movimento de poucos segundos) sem precisar de mira perfeita.
-    let onSelect: (Date, Recording.Kind?, TimeInterval) -> Void
+    /// Tipo que anterior e próximo seguem (nome da faixa destacado).
+    var filterKind: Recording.Kind? = nil
+    /// Canal escolhido no NVR inteiro.
+    var chosenChannel: Camera.ID? = nil
+    /// Em fotos, o nome da faixa não é botão: anterior e próximo passam por todas.
+    var photos = false
+    /// Marca de tag: clique e "Tirar esta marca" (`channel`: o canal da faixa, no NVR inteiro).
+    var onPlayMoment: (_ moment: TagMoment, _ channel: Camera?) -> Void = { _, _ in }
+    var onRemoveMoment: (_ moment: TagMoment, _ channel: Camera?) -> Void = { _, _ in }
+    var onToggleKind: (Recording.Kind) -> Void = { _ in }
+    var onChooseChannel: (Camera.ID) -> Void = { _ in }
+    /// Clique: o momento, a faixa clicada (nil na régua) e quantos segundos valem ~8 px, para acertar trechos curtos
+    /// (um movimento de poucos segundos) sem precisar de mira perfeita.
+    let onSelect: (Date, TimelineRow?, TimeInterval) -> Void
 
     @StateObject private var hover = TimelineHover()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var rulerHeight: CGFloat { showsRuler ? 20 : 0 }
-    private let laneHeight: CGFloat = 12
-    private let laneGap: CGFloat = 6
+    @Environment(\.previewBubble) private var bubble
 
     private var dayStart: Date { Calendar.current.startOfDay(for: day) }
-    private var lanes: [Recording.Kind] {
-        if merged { return [.other] }
-        let present = Set(recordings.map(\.kind))
-        let kinds = Recording.Kind.timelineOrder.filter { present.contains($0) }
-        return kinds.isEmpty ? [.regular] : kinds
-    }
-    private var visibleStart: TimeInterval { zoom?.start ?? 0 }
-    private var visibleSpan: TimeInterval { zoom?.span ?? TimelineZoom.day }
-
-    private func x(for second: TimeInterval, width: CGFloat) -> CGFloat {
-        CGFloat((second - visibleStart) / visibleSpan) * width
-    }
-    private var height: CGFloat { rulerHeight + CGFloat(lanes.count) * (laneHeight + laneGap) + laneGap }
+    private var rowsHeight: CGFloat { CGFloat(rows.count) * (rowHeight + 1) - 1 }
+    private var scrolls: Bool { rowsHeight > maxRowsHeight }
+    private var shownRowsHeight: CGFloat { scrolls ? maxRowsHeight.rounded(.down) : rowsHeight }
 
     var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            ZStack(alignment: .topLeading) {
-                Canvas { context, size in draw(context, size: size) }
-                if let alarm, Calendar.current.isDate(alarm, inSameDayAs: day),
-                   case let x = x(for: alarm.timeIntervalSince(dayStart), width: width), x >= 0, x <= width {
-                    ZStack(alignment: .top) {
-                        Rectangle()
-                            .fill(Color.red.opacity(0.8))
-                            .frame(width: 2, height: height - rulerHeight + 2)
-                            .offset(y: rulerHeight - 2)
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(3)
-                            .background(Circle().fill(Color.red))
-                            .offset(y: rulerHeight - 12)
-                    }
-                    .frame(width: 16)
-                    .offset(x: x - 8)
-                    .allowsHitTesting(false)
-                    .help(String(localized: "Alerta às \(alarm.formatted(date: .omitted, time: .standard))"))
-                }
-                if let x = playheadX(width: width) {
-                    Rectangle()
-                        .fill(Theme.accent)
-                        .frame(width: 2, height: height - rulerHeight + 4)
-                        .offset(x: x - 1, y: rulerHeight - 4)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: x)
-                        .allowsHitTesting(false)
-                }
-                if let x = hover.x {
-                    hoverMarker(x: x, width: width)
-                }
-                if let zoom {
-                    TimelineScrollCatcher { dx, dy, fraction in
-                        if abs(dx) > abs(dy) {
-                            zoom.pan(by: -Double(dx) / Double(max(width, 1)) * zoom.span)
-                        } else if dy != 0 {
-                            zoom.zoom(by: pow(1.01, Double(dy)), anchor: Double(fraction))
+        VStack(spacing: 0) {
+            ruler
+            Divider()
+            if scrolls {
+                ScrollViewReader { reader in
+                    ScrollView { lanes }
+                        .scrollIndicators(.never)
+                        .frame(height: shownRowsHeight)
+                        // O canal escolhido fica à vista, inclusive ao abrir.
+                        .onChange(of: chosenChannel, initial: true) {
+                            guard let chosenChannel else { return }
+                            DispatchQueue.main.async { reader.scrollTo(chosenChannel.uuidString) }
                         }
-                    }
                 }
+            } else {
+                lanes
             }
-            .clipped()
-            .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case let .active(point): hover.x = min(max(point.x, 0), width)
-                case .ended: hover.x = nil
-                }
-            }
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    // Ampliada: arrastar para os lados anda na linha do tempo (sem precisar de roda lateral).
-                    guard let zoom, zoom.isZoomed else { return }
-                    if !hover.panning, abs(value.translation.width) > 5 {
-                        hover.panning = true
-                        hover.dragX = value.startLocation.x
-                    }
-                    guard hover.panning, let last = hover.dragX else { return }
-                    zoom.pan(by: -Double(value.location.x - last) / Double(max(width, 1)) * zoom.span)
-                    hover.dragX = value.location.x
-                }
-                .onEnded { value in
-                    defer { hover.panning = false; hover.dragX = nil }
-                    guard !hover.panning else { return }
-                    let lane = merged ? nil : laneIndex(at: value.location.y)
-                    onSelect(time(at: value.location.x, width: width), lane.map { lanes[$0] },
-                             visibleSpan * 8 / Double(max(width, 1)))
-                })
         }
-        .frame(height: height)
-        .accessibilityElement()
-        .accessibilityLabel(String(localized: "Linha do tempo das gravações"))
-        .accessibilityValue(summary)
+        .background(Theme.background)
+        .overlay { marks.padding(.leading, Self.labelWidth).allowsHitTesting(false) }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.stroke))
+        .onContinuousHover { phase in
+            switch phase {
+            case let .active(point): hover.x = point.x >= Self.labelWidth ? point.x - Self.labelWidth : nil
+            case .ended: hover.x = nil
+            }
+        }
+        .readBubbleFrame { hover.frame = $0 }
+        .onChange(of: [zoom.start, zoom.span]) { showPreview() }
+        .onDisappear { endPreview() }
+    }
+
+    // MARK: - Prévia
+
+    private func previewHover(_ phase: HoverPhase, row: TimelineRow?, width: CGFloat) {
+        switch phase {
+        case let .active(point):
+            hover.target = (row?.id, point.x, width)
+            showPreview()
+        case .ended:
+            // Ao passar de uma faixa para outra, a nova pode avisar antes da saída da velha.
+            if hover.target?.rowID == row?.id { endPreview() }
+        }
+    }
+
+    private func endPreview() {
+        hover.target = nil
+        bubble?.hide()
+    }
+
+    /// Balão acima da linha do tempo, para não esconder faixa nenhuma.
+    private func showPreview() {
+        guard !hover.panning, let target = hover.target else { return }
+        let row = rows.first { $0.id == target.rowID }
+        // Na régua: o que um clique tocaria; no NVR inteiro, do canal escolhido.
+        let chosen = row ?? rows.first { $0.channel != nil && $0.channel?.id == chosenChannel }
+        let date = time(at: target.x, width: target.width)
+        let match = Self.hovered(at: date, in: chosen?.recordings ?? rows.flatMap(\.recordings), kind: row?.kind,
+                                 tolerance: zoom.span * 8 / Double(max(target.width, 1)))
+        bubble?.show(at: CGPoint(x: hover.frame.minX + Self.labelWidth + target.x, y: hover.frame.minY),
+                     time: date, recording: match, camera: chosen?.channel ?? camera)
+    }
+
+    /// A gravação que um clique tocaria, se ela está mesmo sob o mouse (o clique num vão pula para a próxima).
+    static func hovered(at date: Date, in list: [Recording], kind: Recording.Kind?,
+                        tolerance: TimeInterval) -> Recording? {
+        let slack = kind == nil ? tolerance : tolerance * 3
+        guard let match = RecordingSequence.recording(at: date, in: list, preferring: kind, tolerance: tolerance),
+              match.begin.addingTimeInterval(-slack) <= date, date <= match.end.addingTimeInterval(slack)
+        else { return nil }
+        return match
+    }
+
+    // MARK: - Régua e faixas
+
+    private var ruler: some View {
+        HStack(spacing: 0) {
+            Theme.surface
+                .frame(width: Self.labelWidth)
+                .overlay(alignment: .trailing) { Theme.stroke.frame(width: 1) }
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                Canvas { context, size in drawRuler(context, size: size) }
+                    .overlay { scrollCatcher(width: width, passesVertical: false) }
+                    .contentShape(Rectangle())
+                    .gesture(dragGesture(width: width, row: nil))
+                    .onContinuousHover { previewHover($0, row: nil, width: width) }
+            }
+        }
+        .frame(height: Self.rulerHeight)
+        .accessibilityHidden(true)
+    }
+
+    private var lanes: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Divider() }
+                lane(row).id(row.id)
+            }
+        }
+    }
+
+    private func lane(_ row: TimelineRow) -> some View {
+        let chosen = row.channel != nil && row.channel?.id == chosenChannel
+        // Tocando um canal: os outros ficam apagados. Tocando um tipo: as outras faixas também.
+        let opacity: Double = row.channel != nil
+            ? (chosen || playing == nil ? 1 : 0.45)
+            : (activeKind == nil || row.kind == activeKind ? 1 : 0.3)
+        return HStack(spacing: 0) {
+            label(row, chosen: chosen)
+                .frame(width: Self.labelWidth)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .trailing) { Theme.stroke.frame(width: 1) }
+            GeometryReader { proxy in
+                let width = proxy.size.width
+                let shown = shownMoments(row, width: width)
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, size in draw(row, chosen: chosen, in: context, size: size) }
+                        .accessibilityElement()
+                        .accessibilityLabel(String(localized: "Linha do tempo das gravações"))
+                        .accessibilityValue(summary(of: row))
+                    ForEach(shown, id: \.moment.id) { mark in
+                        momentMark(mark.moment, channel: row.channel)
+                            .position(x: mark.x, y: Self.markCenterY(laneHeight: proxy.size.height))
+                    }
+                }
+                // A roda do mouse por cima de tudo (só pega rolagem) e um gesto só para a faixa e as marcas:
+                // arrastar a partir de uma marca também anda na linha do tempo.
+                .overlay { scrollCatcher(width: width, passesVertical: scrolls) }
+                .contentShape(Rectangle())
+                .gesture(dragGesture(width: width, row: row) { point in
+                    guard let index = Self.markIndex(at: point, marks: shown.map(\.x),
+                                                     laneHeight: proxy.size.height) else { return false }
+                    onPlayMoment(shown[index].moment, row.channel)
+                    return true
+                })
+                .onContinuousHover { previewHover($0, row: row, width: width) }
+            }
+            .opacity(opacity)
+        }
+        .frame(height: rowHeight)
+        .background(chosen ? Theme.accent.opacity(0.09) : .clear)
+    }
+
+    @ViewBuilder
+    private func label(_ row: TimelineRow, chosen: Bool) -> some View {
+        if let channel = row.channel {
+            Button {
+                onChooseChannel(channel.id)
+            } label: {
+                Text(channel.name)
+                    .font(.caption.weight(chosen ? .semibold : .medium))
+                    .foregroundStyle(chosen ? Theme.accent : .secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, Space.s)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .background(Theme.surface.opacity(chosen ? 0 : 1))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Escolher \(channel.name): a lista de arquivos, as setas e o download passam a ser deste canal")
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        } else if let kind = row.kind {
+            if photos {
+                kindLabel(kind, icon: "camera", selected: false)
+            } else {
+                let selected = filterKind == kind
+                let help = selected
+                    ? String(localized: "Anterior e próximo seguem \(kind.label). Clique para desligar.")
+                    : String(localized: "Fazer anterior e próximo seguirem \(kind.label)")
+                Button {
+                    onToggleKind(kind)
+                } label: {
+                    kindLabel(kind, icon: kind.icon, selected: selected)
+                }
+                .buttonStyle(.plain)
+                .help(help)
+                .accessibilityLabel(kind.label)
+                .accessibilityHint(help)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    private func kindLabel(_ kind: Recording.Kind, icon: String, selected: Bool) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(kind.color)
+                .frame(width: 16)
+            Text(kind.label)
+                .font(.callout.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .primary : .secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, Space.s)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(selected ? kind.color.opacity(0.14) : .clear)
+        .background(Theme.surface)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Marcas de tag
+
+    /// Centro da marca na altura da faixa: um pouco abaixo do meio, sem cobrir o losango das tags.
+    static func markCenterY(laneHeight: CGFloat) -> CGFloat {
+        min(laneHeight / 2 + 2, laneHeight - markSize / 2)
+    }
+
+    /// A marca sob o ponto; sobrepostas, a de cima (a última desenhada). nil = clique fora delas.
+    static func markIndex(at point: CGPoint, marks: [CGFloat], laneHeight: CGFloat) -> Int? {
+        let half = markSize / 2
+        guard abs(point.y - markCenterY(laneHeight: laneHeight)) <= half else { return nil }
+        return marks.lastIndex { abs(point.x - $0) <= half }
+    }
+
+    /// As marcas dentro da parte à vista, com o lugar de cada uma.
+    private func shownMoments(_ row: TimelineRow, width: CGFloat) -> [(moment: TagMoment, x: CGFloat)] {
+        row.moments.compactMap { moment in
+            position(of: moment.date, width: width).map { (moment: moment, x: $0) }
+        }
+    }
+
+    /// O clique vem do gesto da faixa; aqui ficam o desenho, a dica, o botão direito e o VoiceOver.
+    private func momentMark(_ moment: TagMoment, channel: Camera?) -> some View {
+        Image(systemName: "mappin")
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(Theme.accent)
+            .frame(width: Self.markSize, height: Self.markSize)
+            .background(Circle().fill(Theme.surface))
+            .contentShape(Rectangle())
+            .help(moment.title)
+            .contextMenu {
+                Button("Tirar esta marca") { onRemoveMoment(moment, channel) }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(moment.title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onPlayMoment(moment, channel) }
+            .accessibilityAction(named: Text("Tirar esta marca")) { onRemoveMoment(moment, channel) }
+    }
+
+    // MARK: - Mouse
+
+    /// `onMark`: chamado no clique; true = o ponto era de uma marca, que já tratou dele.
+    private func dragGesture(width: CGFloat, row: TimelineRow?,
+                             onMark: @escaping (CGPoint) -> Bool = { _ in false }) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                // Ampliada: arrastar para os lados anda na linha do tempo (sem precisar de roda lateral).
+                guard zoom.isZoomed else { return }
+                if !hover.panning, abs(value.translation.width) > 5 {
+                    hover.panning = true
+                    hover.dragX = value.startLocation.x
+                    bubble?.hide()
+                }
+                guard hover.panning, let last = hover.dragX else { return }
+                zoom.pan(by: -Double(value.location.x - last) / Double(max(width, 1)) * zoom.span)
+                hover.dragX = value.location.x
+            }
+            .onEnded { value in
+                defer { hover.panning = false; hover.dragX = nil }
+                guard !hover.panning, !onMark(value.startLocation) else { return }
+                onSelect(time(at: value.location.x, width: width), row, zoom.span * 8 / Double(max(width, 1)))
+            }
+    }
+
+    private func scrollCatcher(width: CGFloat, passesVertical: Bool) -> some View {
+        TimelineScrollCatcher(passesVertical: passesVertical) { dx, dy, fraction in
+            if abs(dx) > abs(dy) {
+                zoom.pan(by: -Double(dx) / Double(max(width, 1)) * zoom.span)
+            } else if dy != 0 {
+                zoom.zoom(by: pow(1.01, Double(dy)), anchor: Double(fraction))
+            }
+        }
     }
 
     // MARK: - Desenho
 
-    private func draw(_ context: GraphicsContext, size: CGSize) {
-        let width = size.width
-        if showsRuler { drawRuler(context, width: width) }
-        for (index, kind) in lanes.enumerated() {
-            let y = laneY(index)
-            var context = context
-            if let activeKind, !merged, kind != activeKind { context.opacity = 0.3 }
-            // Fundo da faixa e os trechos gravados.
-            context.fill(Path(roundedRect: CGRect(x: 0, y: y, width: width, height: laneHeight), cornerRadius: laneHeight / 2),
-                         with: .color(Color.primary.opacity(0.06)))
-            for recording in recordings where merged || recording.kind == kind {
-                let start = max(recording.begin.timeIntervalSince(dayStart), 0)
-                let end = min(recording.end.timeIntervalSince(dayStart), 86_400)
-                guard end >= start, end >= visibleStart, start <= visibleStart + visibleSpan else { continue }
-                let kind = recording.kind
-                let x0 = x(for: start, width: width)
-                // Fotos (início = fim) e trechos curtos ficam com pelo menos 3 px.
-                let x1 = max(x(for: end, width: width), x0 + 3)
-                let bar = Path(roundedRect: CGRect(x: x0, y: y, width: x1 - x0, height: laneHeight), cornerRadius: laneHeight / 2)
-                if downloaded.contains(recording.fileName) {
-                    context.fill(bar, with: .color(kind.color.opacity(0.4)))
-                    context.stroke(bar, with: .color(kind.color), lineWidth: 1.5)
+    private func x(for second: TimeInterval, width: CGFloat) -> CGFloat {
+        CGFloat((second - zoom.start) / zoom.span) * width
+    }
+
+    private func draw(_ row: TimelineRow, chosen: Bool, in context: GraphicsContext, size: CGSize) {
+        let merged = row.channel != nil
+        let inset: CGFloat = merged ? (size.height < 24 ? 4 : 6) : 5
+        for recording in row.recordings {
+            let start = max(recording.begin.timeIntervalSince(dayStart), 0)
+            let end = min(recording.end.timeIntervalSince(dayStart), TimelineZoom.day)
+            guard end >= start, end >= zoom.start, start <= zoom.end else { continue }
+            let color = recording.kind.color
+            let x0 = x(for: start, width: size.width)
+            // Fotos (início = fim) e trechos curtos ficam com pelo menos 3 px.
+            let rect = CGRect(x: x0, y: inset, width: max(x(for: end, width: size.width) - x0, 3),
+                              height: size.height - 2 * inset)
+            let thin = !merged && rect.width < 8
+            let shape = Path(roundedRect: rect, cornerRadius: merged ? 2 : (thin ? 1.5 : 4))
+            let isPlaying = recording.id == playing && (!merged || chosen)
+            if merged {
+                context.fill(shape, with: .color(color.opacity(0.78)))
+            } else if thin {
+                context.fill(shape, with: .color(color))
+            } else {
+                // Fundo suave da cor do tipo e um risco cheio embaixo.
+                context.fill(shape, with: .color(color.opacity(isPlaying ? 0.45 : 0.25)))
+                var clipped = context
+                clipped.clip(to: shape)
+                let stripe: CGFloat = isPlaying ? 4 : 3
+                clipped.fill(Path(CGRect(x: rect.minX, y: rect.maxY - stripe, width: rect.width, height: stripe)),
+                             with: .color(color))
+            }
+            if row.downloaded.contains(recording.fileName) {
+                if !merged, rect.width >= 22 {
+                    let badge = CGRect(x: rect.maxX - 16, y: rect.minY + 2, width: 14, height: 14)
+                    context.fill(Path(roundedRect: badge, cornerRadius: 4), with: .color(Theme.success))
+                    context.draw(Text(Image(systemName: "checkmark")).font(.system(size: 8, weight: .heavy))
+                        .foregroundStyle(.white), at: CGPoint(x: badge.midX, y: badge.midY))
                 } else {
-                    context.fill(bar, with: .color(kind.color))
+                    context.stroke(shape, with: .color(merged ? .primary : Theme.success), lineWidth: 1.5)
                 }
-                if tagged.contains(recording.fileName) {
-                    // Marquinha de tag: um losango azul no meio do trecho, com borda para destacar da cor da faixa.
-                    let mid = (x0 + x1) / 2
-                    var diamond = Path()
-                    diamond.move(to: CGPoint(x: mid, y: y - 3))
-                    diamond.addLine(to: CGPoint(x: mid + 5, y: y + laneHeight / 2))
-                    diamond.addLine(to: CGPoint(x: mid, y: y + laneHeight + 3))
-                    diamond.addLine(to: CGPoint(x: mid - 5, y: y + laneHeight / 2))
-                    diamond.closeSubpath()
-                    context.fill(diamond, with: .color(Theme.accent))
-                    context.stroke(diamond, with: .color(.white), lineWidth: 1.5)
-                }
+            }
+            if isPlaying { context.stroke(shape, with: .color(.primary), lineWidth: 1.5) }
+            if row.tagged.contains(recording.fileName) {
+                // Marquinha de tag: um losango azul em cima do trecho, com borda para destacar da cor da faixa.
+                let mid = rect.midX
+                var diamond = Path()
+                diamond.move(to: CGPoint(x: mid, y: rect.minY - 4))
+                diamond.addLine(to: CGPoint(x: mid + 5, y: rect.minY + 2))
+                diamond.addLine(to: CGPoint(x: mid, y: rect.minY + 8))
+                diamond.addLine(to: CGPoint(x: mid - 5, y: rect.minY + 2))
+                diamond.closeSubpath()
+                context.fill(diamond, with: .color(Theme.accent))
+                context.stroke(diamond, with: .color(.white), lineWidth: 1.5)
             }
         }
     }
 
     /// Régua: o passo das marcas acompanha o zoom (de 2 h no dia inteiro até 1 min bem ampliado).
-    private func drawRuler(_ context: GraphicsContext, width: CGFloat) {
+    private func drawRuler(_ context: GraphicsContext, size: CGSize) {
+        let width = size.width
         let steps: [TimeInterval] = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 14400]
         // Números com pelo menos ~70 px entre eles; marcas menores a cada metade (ou quarto) do passo.
-        let labelStep = steps.first { CGFloat($0 / visibleSpan) * width >= 70 } ?? 14400
-        let tickStep = steps.last { $0 <= labelStep / 2 && CGFloat($0 / visibleSpan) * width >= 12 } ?? labelStep
-        var second = (visibleStart / tickStep).rounded(.down) * tickStep
-        while second <= visibleStart + visibleSpan + 0.5 {
+        let labelStep = steps.first { CGFloat($0 / zoom.span) * width >= 70 } ?? 14400
+        let tickStep = steps.last { $0 <= labelStep / 2 && CGFloat($0 / zoom.span) * width >= 12 } ?? labelStep
+        var second = (zoom.start / tickStep).rounded(.down) * tickStep
+        while second <= zoom.end + 0.5 {
             let x = x(for: second, width: width)
             let major = second.truncatingRemainder(dividingBy: labelStep) == 0
             if x >= -0.5, x <= width + 0.5 {
-                var tick = Path()
-                tick.move(to: CGPoint(x: x, y: rulerHeight - (major ? 6 : 3)))
-                tick.addLine(to: CGPoint(x: x, y: rulerHeight))
-                context.stroke(tick, with: .color(.secondary.opacity(0.6)), lineWidth: 1)
-                if major {
+                context.fill(Path(CGRect(x: x, y: size.height - (major ? 9 : 5), width: 1, height: major ? 9 : 5)),
+                             with: .color(.secondary.opacity(major ? 0.6 : 0.35)))
+                if major, second < TimelineZoom.day {
                     let total = Int(second)
-                    let label = Text(String(format: "%02d:%02d", total / 3600, (total % 3600) / 60)).font(.caption2).foregroundStyle(.secondary)
-                    let anchor: UnitPoint = x < 20 ? .topLeading : (x > width - 20 ? .topTrailing : .top)
-                    context.draw(label, at: CGPoint(x: x, y: 0), anchor: anchor)
+                    let label = Text(String(format: "%02d:%02d", total / 3600, (total % 3600) / 60))
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    let fits = x + 40 <= width
+                    context.draw(label, at: CGPoint(x: fits ? x + 5 : x - 4, y: size.height - 4),
+                                 anchor: fits ? .bottomLeading : .bottomTrailing)
                 }
             }
             second += tickStep
         }
     }
 
-    /// Onde o vídeo está: fora do Canvas para deslizar até o novo ponto num salto, em vez de pular.
-    private func playheadX(width: CGFloat) -> CGFloat? {
-        guard let playhead, Calendar.current.isDate(playhead, inSameDayAs: day) else { return nil }
-        let x = x(for: playhead.timeIntervalSince(dayStart), width: width)
+    // MARK: - Marcas por cima
+
+    /// Onde cai um momento na parte à vista; nil se for de outro dia ou estiver fora dela.
+    private func position(of date: Date?, width: CGFloat) -> CGFloat? {
+        guard let date, Calendar.current.isDate(date, inSameDayAs: day) else { return nil }
+        let x = x(for: date.timeIntervalSince(dayStart), width: width)
         return x >= 0 && x <= width ? x : nil
     }
 
-    private func hoverMarker(x: CGFloat, width: CGFloat) -> some View {
-        let label = time(at: x, width: width).formatted(date: .omitted, time: .standard)
+    /// Por cima da régua e das faixas: o que ainda não aconteceu, o alerta, a agulha e o risco sob o mouse.
+    private var marks: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            ZStack(alignment: .topLeading) {
+                if Calendar.current.isDateInToday(day) {
+                    TimelineView(.everyMinute) { timeline in
+                        Canvas { context, size in drawFuture(from: timeline.date, in: context, size: size) }
+                    }
+                    .frame(height: max(height - Self.rulerHeight - 1, 0))
+                    .offset(y: Self.rulerHeight + 1)
+                }
+                if let alarm, let x = position(of: alarm, width: width) {
+                    Rectangle()
+                        .fill(Color.red.opacity(0.8))
+                        .frame(width: 2, height: max(height - Self.rulerHeight + 2, 0))
+                        .offset(x: x - 1, y: Self.rulerHeight - 2)
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(Circle().fill(Color.red))
+                        .frame(width: 16, height: 16)
+                        .offset(x: x - 8, y: Self.rulerHeight - 14)
+                        .help(String(localized: "Alerta às \(alarm.formatted(date: .omitted, time: .standard))"))
+                }
+                TimelineNeedle(second: playhead) { date in
+                    if let x = position(of: date, width: width) {
+                        needle(at: date, x: x, width: width, height: height)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: x)
+                    }
+                }
+                if let x = hover.x {
+                    hoverMarker(x: min(x, width), height: height)
+                }
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+        }
+    }
+
+    private func needle(at date: Date, x: CGFloat, width: CGFloat, height: CGFloat) -> some View {
+        // Perto da borda direita, a hora passa para o outro lado da agulha.
+        let badge: CGFloat = 66
         return ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(Color.primary.opacity(0.5))
-                .frame(width: 1, height: max(height - rulerHeight, 1))
-                .offset(x: x, y: rulerHeight)
-            Text(label)
-                .font(.caption2.monospacedDigit().weight(.semibold))
-                .padding(.horizontal, Space.xs)
-                .padding(.vertical, Space.xxs)
-                .background(RoundedRectangle(cornerRadius: Radius.small).fill(Theme.surfaceHigh))
-                .overlay(RoundedRectangle(cornerRadius: Radius.small).stroke(Theme.stroke))
-                .fixedSize()
-                .offset(x: min(max(x - 30, 0), max(width - 64, 0)), y: -2)
+                .fill(Theme.accent)
+                .frame(width: 2, height: height)
+                .offset(x: x - 1)
+            Text(Self.clockText(date))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: badge, height: 20)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Theme.accentFill))
+                .offset(x: x + badge <= width ? x : x - badge, y: 3)
         }
-        .allowsHitTesting(false)
+    }
+
+    /// Risco sob o mouse; a hora (e a imagem) vão no balão.
+    private func hoverMarker(x: CGFloat, height: CGFloat) -> some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.5))
+            .frame(width: 1, height: max(height - Self.rulerHeight, 0))
+            .offset(x: x, y: Self.rulerHeight)
+    }
+
+    /// Hachura leve de agora até o fim do dia.
+    private func drawFuture(from now: Date, in context: GraphicsContext, size: CGSize) {
+        guard Calendar.current.isDate(now, inSameDayAs: day) else { return }
+        let start = max(x(for: now.timeIntervalSince(dayStart), width: size.width), 0)
+        guard start < size.width else { return }
+        var context = context
+        context.clip(to: Path(CGRect(x: start, y: 0, width: size.width - start, height: size.height)))
+        var lines = Path()
+        var x = start - size.height
+        while x < size.width {
+            lines.move(to: CGPoint(x: x, y: size.height))
+            lines.addLine(to: CGPoint(x: x + size.height, y: 0))
+            x += 8
+        }
+        context.stroke(lines, with: .color(.primary.opacity(0.08)), lineWidth: 1)
     }
 
     // MARK: - Conversões
 
-    private func laneY(_ index: Int) -> CGFloat { rulerHeight + laneGap + CGFloat(index) * (laneHeight + laneGap) }
-
-    private func laneIndex(at y: CGFloat) -> Int? {
-        lanes.indices.first { y >= laneY($0) - laneGap / 2 && y <= laneY($0) + laneHeight + laneGap / 2 }
-    }
-
     private func time(at x: CGFloat, width: CGFloat) -> Date {
         let fraction = width > 0 ? min(max(x / width, 0), 1) : 0
-        return dayStart.addingTimeInterval(min(visibleStart + Double(fraction) * visibleSpan, 86_399))
+        return dayStart.addingTimeInterval(min(zoom.start + Double(fraction) * zoom.span, 86_399))
     }
 
-    /// Para o VoiceOver: quantos trechos de cada tipo.
-    private var summary: String {
-        let parts = (merged ? Recording.Kind.timelineOrder : lanes).compactMap { kind -> String? in
-            let count = recordings.filter { $0.kind == kind }.count
+    /// Hora sempre em 24 h (HH:mm:ss), qualquer que seja o formato do sistema.
+    static func clockText(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute, .second], from: date)
+        return String(format: "%02d:%02d:%02d", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
+    }
+
+    /// Para o VoiceOver: o canal (no NVR) e quantos trechos de cada tipo.
+    private func summary(of row: TimelineRow) -> String {
+        let parts = Recording.Kind.timelineOrder.compactMap { kind -> String? in
+            guard row.kind == nil || row.kind == kind else { return nil }
+            let count = row.recordings.filter { $0.kind == kind }.count
             return count > 0 ? "\(kind.label): \(count)" : nil
         }
-        return parts.isEmpty ? String(localized: "Nenhuma gravação neste dia.") : parts.joined(separator: ", ")
+        let text = parts.isEmpty ? String(localized: "Nenhuma gravação neste dia.") : parts.joined(separator: ", ")
+        return row.channel.map { "\($0.name). \(text)" } ?? text
     }
 }
 
-/// Legenda das cores, só com os tipos que aparecem no dia.
-struct RecordingLegend: View {
-    let recordings: [Recording]
+/// Desenha o que depende do segundo em que o vídeo está, sem redesenhar quem está em volta.
+struct TimelineNeedle<Content: View>: View {
+    @ObservedObject var second: PlaybackProgress.Second
+    @ViewBuilder let content: (Date) -> Content
 
     var body: some View {
-        let present = Set(recordings.map(\.kind))
-        HStack(spacing: Space.m) {
-            ForEach(Recording.Kind.timelineOrder.filter { present.contains($0) }, id: \.self) { kind in
-                HStack(spacing: Space.xs) {
-                    Circle().fill(kind.color).frame(width: 8, height: 8)
-                    Text(kind.label)
-                }
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-}
-
-/// Pular para o trecho anterior ou seguinte de um tipo: ‹ ● Contínua › (como o controle de Foco do PTZ).
-struct RecordingKindStepper: View {
-    let kind: Recording.Kind
-    let canGoBack: Bool
-    let canGoForward: Bool
-    let onStep: (_ forward: Bool) -> Void
-
-    var body: some View {
-        HStack(spacing: Space.xxs) {
-            arrow("chevron.left", forward: false, enabled: canGoBack,
-                  help: String(localized: "\(kind.label): trecho anterior"))
-            HStack(spacing: Space.xs) {
-                Circle().fill(kind.color).frame(width: 8, height: 8)
-                Text(kind.label).foregroundStyle(kind.color)
-            }
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, Space.xxs)
-            arrow("chevron.right", forward: true, enabled: canGoForward,
-                  help: String(localized: "\(kind.label): próximo trecho"))
-        }
-        .padding(Space.xxs)
-        .background(RoundedRectangle(cornerRadius: Radius.small + 2).fill(Color.primary.opacity(0.05)))
-        .accessibilityElement(children: .contain)
-    }
-
-    private func arrow(_ icon: String, forward: Bool, enabled: Bool, help: String) -> some View {
-        Button { onStep(forward) } label: {
-            Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
-                .frame(width: 18, height: 18)
-                .background(RoundedRectangle(cornerRadius: Radius.small).fill(Color.primary.opacity(0.08)))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.35)
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
-/// Barra embaixo da linha do tempo ampliada: mostra que parte do dia está à vista; arraste para andar.
-struct TimelineScrollbar: View {
-    @ObservedObject var zoom: TimelineZoom
-    @StateObject private var drag = TimelineHover()
-
-    var body: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let thumb = max(CGFloat(zoom.span / TimelineZoom.day) * width, 24)
-            let x = CGFloat(zoom.start / max(TimelineZoom.day - zoom.span, 1)) * (width - thumb)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.06))
-                Capsule().fill(Color.primary.opacity(0.28))
-                    .frame(width: thumb)
-                    .offset(x: x.isFinite ? x : 0)
-            }
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    let last = drag.dragX ?? value.startLocation.x
-                    // Clique fora da barrinha: leva a janela até lá; arrastar move junto com o mouse.
-                    if drag.dragX == nil, value.startLocation.x < x || value.startLocation.x > x + thumb {
-                        let fraction = Double(value.location.x / max(width, 1))
-                        zoom.pan(by: fraction * TimelineZoom.day - zoom.span / 2 - zoom.start)
-                    } else {
-                        zoom.pan(by: Double(value.location.x - last) / Double(max(width - thumb, 1)) * (TimelineZoom.day - zoom.span))
-                    }
-                    drag.dragX = value.location.x
-                }
-                .onEnded { _ in drag.dragX = nil })
-        }
-        .frame(height: 6)
-        .help(String(localized: "Parte do dia à vista. Arraste para os lados para andar na linha do tempo."))
-        .accessibilityElement()
-        .accessibilityLabel(String(localized: "Posição da linha do tempo"))
-        .accessibilityAdjustableAction { direction in
-            zoom.pan(by: direction == .increment ? zoom.span / 2 : -zoom.span / 2)
-        }
+        if let clock = second.clock { content(clock) }
     }
 }

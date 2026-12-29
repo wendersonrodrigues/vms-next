@@ -17,6 +17,7 @@ struct SettingPreview: View {
     /// Compensação de contraluz: com ela, a pessoa na frente do portão claro aparece.
     var backlight: Bool?
     var caption = String(localized: "Exemplo ilustrativo")
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
@@ -83,7 +84,7 @@ struct SettingPreview: View {
         .contrast(0.4 + contrast / 83)
         .hueRotation(.degrees((hue - 50) * 3.6))
         .scaleEffect(x: mirror ? -1 : 1, y: flip ? -1 : 1)
-        .animation(.easeOut(duration: 0.2), value: [brightness, contrast, saturation, hue])
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: [brightness, contrast, saturation, hue])
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize) {

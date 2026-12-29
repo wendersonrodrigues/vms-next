@@ -7,7 +7,8 @@ final class DigitalZoom: ObservableObject {
 
     @Published private(set) var scale: CGFloat = 1
     @Published private(set) var pan: CGSize = .zero
-    /// Tamanho do quadro na tela, para saber que parte da imagem está aparecendo (foto do zoom).
+    /// Tamanho do quadro na tela, com as faixas pretas, para saber que parte da imagem está aparecendo (foto do zoom).
+    /// Quem mostra o vídeo e tira foto precisa preencher.
     var viewSize: CGSize = .zero
     private var baseScale: CGFloat = 1
     private var basePan: CGSize = .zero
@@ -91,6 +92,7 @@ struct ZoomControls: View {
     /// Versão menor, para os quadros do mosaico.
     var compact = false
     @StateObject private var hover = HoverFlag()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var button: CGSize { compact ? CGSize(width: 30, height: 26) : CGSize(width: 48, height: 44) }
 
@@ -121,7 +123,7 @@ struct ZoomControls: View {
         .opacity(hover.on ? 1 : 0.35)
         .contentShape(Capsule())
         .onHover { hover.on = $0 }
-        .animation(.easeOut(duration: 0.15), value: hover.on)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hover.on)
         .padding(.trailing, compact ? Space.s : Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
     }

@@ -40,15 +40,16 @@ private struct CompactExpandedContent: View {
     @StateObject private var lease: StreamLease
     @StateObject private var zoom = DigitalZoom()
     @StateObject private var chrome = ExpandedChrome()
-    @StateObject private var fallback = SoundFallback()
     @ObservedObject private var recorder = LocalRecorder.shared
     @ObservedObject private var talk = TalkSession.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private var camera: Camera { tile.camera }
     private var part: SplitPart { tile.part }
     private var stream: LiveStream { lease.stream }
-    private var showChrome: Bool { chrome.hover || chrome.intro || chrome.ptzOpen || talk.isTalking(camera) }
+    /// Com o VoiceOver ligado os botões ficam sempre na tela: escondidos, ele não os acha.
+    private var showChrome: Bool { chrome.hover || chrome.intro || chrome.ptzOpen || talk.isTalking(camera) || voiceOver }
 
     init(tile: GridTile, holder: ExpandedQuality, leadingInset: CGFloat, onClose: @escaping () -> Void) {
         self.tile = tile
@@ -64,6 +65,7 @@ private struct CompactExpandedContent: View {
             VideoLayerView(layer: part == .bottom ? stream.mirrorLayer() : stream.displayLayer, crop: part,
                            videoSize: stream.videoSize, zoom: zoom.scale, pan: zoom.pan,
                            onScrollZoom: { zoom.zoom(by: $0, at: $1, in: $2) })
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { zoom.viewSize = $0 }
                 .gesture(zoom.gesture)
                 .accessibilityElement()
                 .accessibilityLabel(camera.title(for: part))
@@ -80,9 +82,7 @@ private struct CompactExpandedContent: View {
             let first = LiveStreamHub.shared.acquire(lease.key, name: camera.title(for: part))
             start(force: first)
         }
-        .onChange(of: stream.hasAudio) { if stream.hasAudio { fallback.sdGotAudio() } }
         .onDisappear {
-            fallback.turnOff()
             LiveStreamHub.shared.release(lease.key)
             if talk.cameraID == camera.id { talk.stop() }
         }
@@ -126,9 +126,11 @@ private struct CompactExpandedContent: View {
 
     private var bottomBar: some View {
         HStack(spacing: Space.xs) {
-            SpeakerButton(id: stream.audioID, setAudio: setAudio, silent: fallback.isSilent(sd: stream))
-                .buttonStyle(.hover)
-                .frame(width: 34, height: 30)
+            if stream.hasAudio {
+                SpeakerButton(id: stream.audioID, setAudio: stream.setAudio, follow: camera.id)
+                    .buttonStyle(.hover)
+                    .frame(width: 34, height: 30)
+            }
             if chrome.hasTalk { talkButton }
             iconButton(holder.quality == .main ? "HD" : "SD", isText: true,
                        help: holder.quality == .main ? String(localized: "HD (vídeo principal): clique para usar o SD, mais leve")
@@ -238,16 +240,6 @@ private struct CompactExpandedContent: View {
         case .connecting: return String(localized: "Conectando")
         case .needsPassword: return String(localized: "Senha não definida")
         case let .failed(message, _): return String(localized: "Sem conexão: \(message)")
-        }
-    }
-
-    /// Liga ou desliga o som; em SD sem áudio, puxa o do vídeo principal em segundo plano enquanto ligado.
-    private func setAudio(_ on: Bool) {
-        stream.setAudio(on)
-        if on, holder.quality == .sub {
-            fallback.turnOn(sd: stream, camera: camera, name: camera.title(for: part), store: store)
-        } else {
-            fallback.turnOff()
         }
     }
 

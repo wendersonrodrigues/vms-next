@@ -1,6 +1,15 @@
 import CoreMedia
 import Foundation
 
+extension CMSampleBuffer {
+    /// Tamanho do vídeo em pixels, lido do próprio vídeo (SPS).
+    var videoSize: CGSize? {
+        guard let format = CMSampleBufferGetFormatDescription(self) else { return nil }
+        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+        return CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
+    }
+}
+
 /// Converte access units (NAL units sem start code) em CMSampleBuffers AVCC/HVCC,
 /// prontos para o AVSampleBufferDisplayLayer decodificar via VideoToolbox.
 final class SampleBufferBuilder {

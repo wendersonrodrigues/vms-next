@@ -12,6 +12,8 @@ struct VideoLayerView: NSViewRepresentable {
     /// Zoom digital (1 = sem zoom) e deslocamento da imagem ampliada, em pontos.
     var zoom: CGFloat = 1
     var pan: CGSize = .zero
+    /// Ajuste de imagem, só na tela (só Gravações passa).
+    var adjustment = ImageAdjustment()
     /// Roda do mouse (ou rolagem no trackpad): fator de zoom, ponto do mouse dentro da imagem e tamanho dela.
     var onScrollZoom: ((CGFloat, CGPoint, CGSize) -> Void)?
 
@@ -26,6 +28,7 @@ struct VideoLayerView: NSViewRepresentable {
         view.videoSize = videoSize
         view.zoom = zoom
         view.pan = pan
+        view.adjustment = adjustment
         view.onScrollZoom = onScrollZoom
         view.host(layer)
     }
@@ -45,7 +48,21 @@ final class LayerHostView: NSView {
         didSet { if pan != oldValue { needsLayout = true } }
     }
 
+    var adjustment = ImageAdjustment() {
+        didSet { if adjustment != oldValue { applyAdjustment() } }
+    }
+
     var onScrollZoom: ((CGFloat, CGPoint, CGSize) -> Void)?
+
+    private func applyAdjustment() {
+        let filters = adjustment.makeFilters()
+        // Liga só no primeiro ajuste diferente de zero: o ao vivo não paga nada.
+        if filters != nil { layerUsesCoreImageFilters = true }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clip.filters = filters
+        CATransaction.commit()
+    }
 
     /// Roda do mouse: para cima amplia, para baixo diminui, mirando onde o mouse está. Sem zoom, rolar para
     /// baixo segue adiante (para quem estiver em volta poder rolar).
@@ -66,7 +83,7 @@ final class LayerHostView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer = CALayer()
-        layer?.backgroundColor = NSColor.black.cgColor
+        layer?.backgroundColor = Theme.stageColor.cgColor
         layer?.masksToBounds = true
         clip.masksToBounds = true
         layer?.addSublayer(clip)

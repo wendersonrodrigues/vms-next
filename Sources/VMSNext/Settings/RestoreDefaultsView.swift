@@ -53,7 +53,8 @@ final class RestoreDefaultsModel: ObservableObject {
         }
     }
 
-    func restore() async {
+    /// `written`: chamado depois de pedir a restauração, com sucesso ou não.
+    func restore(written: () -> Void = {}) async {
         let chosen = selected
         guard !chosen.isEmpty else { return }
         running = true
@@ -64,6 +65,7 @@ final class RestoreDefaultsModel: ObservableObject {
         for category in categories { payload[category.key] = category.selected }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
+            defer { written() }
             do {
                 try await client.command(code: 1450, name: "OPDefaultConfig", payload: payload, accepted: [100, 150, 603])
             } catch let failure as DVRIPError where failure.isDisconnect {
@@ -80,6 +82,7 @@ final class RestoreDefaultsModel: ObservableObject {
 
 struct RestoreDefaultsView: View {
     @StateObject private var model: RestoreDefaultsModel
+    @EnvironmentObject private var unsaved: UnsavedChanges
 
     init(camera: Camera) {
         _model = StateObject(wrappedValue: RestoreDefaultsModel(camera: camera))
@@ -116,7 +119,7 @@ struct RestoreDefaultsView: View {
                     ForEach($model.categories) { $category in
                         if category.dangerous {
                             Toggle(isOn: $category.selected) {
-                                FieldLabel(category.title, original: category.key, detail: category.detail)
+                                FieldLabel(category.title, original: category.key, detail: category.detail, pinned: true)
                             }
                             .tint(.red)
                         }
@@ -149,12 +152,16 @@ struct RestoreDefaultsView: View {
             .padding(Space.m)
         }
         .confirmationDialog("Restaurar o padrão de fábrica?", isPresented: $model.confirming) {
-            Button("Restaurar", role: .destructive) { Task { await model.restore() } }
+            Button("Restaurar", role: .destructive) {
+                Task {
+                    await model.restore { unsaved.changed(endpoint: DeviceMonitor.endpoint(of: model.camera), configs: nil) }
+                }
+            }
             Button("Cancelar", role: .cancel) {}
         } message: {
             let titles = model.selected.map(\.title).joined(separator: ", ")
             let danger = model.selected.contains(where: \.dangerous)
-            Text("Vai apagar as configurações de: \(titles). Isso não pode ser desfeito sem uma cópia." + (danger ? String(localized: " O app vai perder o acesso ao equipamento.") : ""))
+            Text(String(localized: "Vai apagar as configurações de: \(titles). Isso não pode ser desfeito sem uma cópia.") + (danger ? String(localized: " O app vai perder o acesso ao equipamento.") : ""))
         }
     }
 }

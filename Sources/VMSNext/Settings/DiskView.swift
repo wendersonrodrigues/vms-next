@@ -3,7 +3,7 @@ import SwiftUI
 /// "Gerenciamento de disco": StorageInfo (código 1020) com capacidade, espaço livre, estado e período gravado
 /// de cada partição, e o que fazer quando o disco enche (General.General.OverWrite).
 @MainActor
-final class DiskModel: ObservableObject {
+final class DiskModel: SettingsDraft {
     struct Partition: Identifiable {
         let id: String
         let title: String
@@ -48,8 +48,29 @@ final class DiskModel: ObservableObject {
         ("Redundant", 3, String(localized: "Redundante (cópia de segurança)")), ("SnapShot", 4, String(localized: "Fotos (Foto)")),
     ]
 
+    /// Tipo mandado ao formatar: é um valor do protocolo, não um texto de tela.
+    static let dataType = "Data"
+
     let camera: Camera
     private var generalRaw: [String: Any]?
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava.
+    var values: [String: AnyHashable] {
+        guard generalRaw != nil, hasOverwrite else { return [:] }
+        return ["overwrite": overwrite]
+    }
+    var configNames: Set<String> { ["General.General"] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { hasOverwrite && hasChanges }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        generalRaw = [:]
+        hasOverwrite = true
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -59,6 +80,7 @@ final class DiskModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -71,13 +93,15 @@ final class DiskModel: ObservableObject {
                 hasOverwrite = true
                 overwrite = mode == "OverWrite"
             }
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func applyOverwrite() async {
+    func save() async {
         guard var general = generalRaw else { return }
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -87,6 +111,7 @@ final class DiskModel: ObservableObject {
             general["OverWrite"] = overwrite ? "OverWrite" : "StopRecord"
             try await client.setConfig("General.General", general)
             generalRaw = general
+            tracker.mark(sent)
             notice = String(localized: "Configuração aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -113,9 +138,10 @@ final class DiskModel: ObservableObject {
                                           "SerialNo": action.partition.serial]
             if let type = action.type { payload["Type"] = type }
             try await client.command(code: 1460, name: "OPStorageManager", payload: payload)
-            AppLog.shared.add(.device, "Disco: \(action.title)", device: camera.displayName)
-            notice = String(localized: "\(action.title): pedido enviado ao equipamento.")
+            AppLog.shared.add(.device, String(localized: "Disco: \(action.title)"), device: camera.displayName)
+            // `load()` limpa as mensagens: o aviso só entra depois dela (um erro da leitura continua à vista).
             await load()
+            notice = String(localized: "\(action.title): pedido enviado ao equipamento.")
         } catch {
             self.error = error.localizedDescription
         }
@@ -135,7 +161,7 @@ final class DiskModel: ObservableObject {
                 let newest = (part["NewEndTime"] as? String).flatMap(Self.validTime)
                 result.append(Partition(
                     id: "\(physical)-\(partIndex)",
-                    title: parts.count > 1 ? String(localized: "Disco \(physical + 1) · partição \(partIndex + 1)") : "Disco \(physical + 1)",
+                    title: parts.count > 1 ? String(localized: "Disco \(physical + 1) · partição \(partIndex + 1)") : String(localized: "Disco \(physical + 1)"),
                     totalMB: total,
                     freeMB: ConfigValue.int(part["RemainSpace"]) ?? 0,
                     status: ConfigValue.int(part["Status"]) ?? 0,
@@ -180,34 +206,37 @@ struct DiskView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             LabeledContent("Estado", value: part.status == 0 ? "Normal" : String(localized: "Com problema (\(part.status))"))
-                            LabeledContent("Em gravação", value: part.isCurrent ? "Sim" : String(localized: "Não"))
+                            LabeledContent("Em gravação", value: part.isCurrent ? String(localized: "Sim") : String(localized: "Não"))
                             if let oldest = part.oldest, let newest = part.newest {
                                 LabeledContent("Gravações de", value: String(localized: "\(oldest) até \(newest)"))
                             }
                             if let type = part.type {
-                                LabeledContent("Uso", value: DiskModel.types.first { $0.code == type }?.label ?? "Tipo \(type)")
+                                LabeledContent("Uso", value: DiskModel.types.first { $0.code == type }?.label ?? String(localized: "Tipo \(type)"))
                             }
                             HStack {
-                                Menu("Usar para") {
+                                Menu {
                                     ForEach(DiskModel.types, id: \.value) { option in
                                         Button(option.label) {
                                             model.pendingAction = .init(partition: part, action: "SetType", type: option.value,
-                                                                        title: "Usar \(part.title) para \(option.label.lowercased())",
+                                                                        title: String(localized: "Usar \(part.title) para \(option.label.lowercased())"),
                                                                         warning: String(localized: "O equipamento passa a usar este disco assim. Em \"Somente leitura\" ele para de gravar nele."))
                                         }
                                         .disabled(option.code == part.type)
                                     }
+                                } label: {
+                                    MenuLabel(title: String(localized: "Usar para"))
                                 }
+                                .menuIndicator(.hidden)
                                 .fixedSize()
                                 Button("Recuperar…") {
                                     model.pendingAction = .init(partition: part, action: "Recover", type: nil,
-                                                                title: "Recuperar \(part.title)",
+                                                                title: String(localized: "Recuperar \(part.title)"),
                                                                 warning: String(localized: "Tenta corrigir erros do disco. Pode levar alguns minutos e a gravação pode parar enquanto isso."))
                                 }
                                 Spacer()
                                 Button("Formatar…", role: .destructive) {
-                                    model.pendingAction = .init(partition: part, action: "Clear", type: String(localized: "Data"),
-                                                                title: "Formatar \(part.title)",
+                                    model.pendingAction = .init(partition: part, action: "Clear", type: DiskModel.dataType,
+                                                                title: String(localized: "Formatar \(part.title)"),
                                                                 warning: String(localized: "Apaga TODAS as gravações e fotos deste disco. Não dá para desfazer."))
                                 }
                             }
@@ -224,7 +253,7 @@ struct DiskView: View {
                                            detail: String(localized: "Sobrescrever mantém sempre os dias mais recentes; parar guarda o que já foi gravado, mas deixa de gravar."))
                             }
                         } footer: {
-                            Text("Particionar o disco ainda não está disponível aqui; use o VMS antigo ou o menu do equipamento.")
+                            Text("Particionar o disco ainda não está disponível aqui; use o menu do equipamento.")
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -238,24 +267,18 @@ struct DiskView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: !model.hasOverwrite,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.applyOverwrite() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
         .confirmationDialog(model.pendingAction?.title ?? "", isPresented: Binding(
             get: { model.pendingAction != nil }, set: { if !$0 { model.pendingAction = nil } }
         ), presenting: model.pendingAction) { action in
-            Button(action.action == "Clear" ? String(localized: "Apagar tudo e formatar") : "Confirmar", role: action.action == "Clear" ? .destructive : nil) {
+            Button(action.action == "Clear" ? String(localized: "Apagar tudo e formatar") : String(localized: "Confirmar"), role: action.action == "Clear" ? .destructive : nil) {
                 Task { await model.run(action) }
             }
             Button("Cancelar", role: .cancel) {}
         } message: { action in
             Text(action.warning)
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
         }
     }
 

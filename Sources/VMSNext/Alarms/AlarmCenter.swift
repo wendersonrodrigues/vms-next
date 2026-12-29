@@ -107,6 +107,12 @@ enum AlarmKind: String, CaseIterable, Identifiable {
     }
 }
 
+/// Pedido de fora para abrir Eventos.
+enum EventsRequest: Equatable {
+    case list
+    case alert(AlarmEvent.ID)
+}
+
 /// Recebe os alarmes de todos os equipamentos, guarda o histórico e envia notificações do macOS.
 @MainActor
 final class AlarmCenter: ObservableObject {
@@ -144,14 +150,14 @@ final class AlarmCenter: ObservableObject {
     @Published var notifyKinds: Set<AlarmKind> {
         didSet { defaults.set(notifyKinds.map(\.rawValue), forKey: "alarms.notify") }
     }
-    /// Alertas ainda não vistos: aparecem no sino da barra e no ícone do Dock.
+    /// Alertas ainda não vistos: aparecem no sino da coluna de telas e no ícone do Dock.
     @Published private(set) var unread = 0 {
         didSet { NSApp.dockTile.badgeLabel = unread > 0 ? "\(unread)" : nil }
     }
     /// Situação da permissão de notificações do macOS, para mostrar na tela de Eventos.
     @Published private(set) var notificationsAllowed: Bool?
-    /// Pedido para abrir a tela de Eventos (ao clicar numa notificação).
-    @Published var openEventsRequested = false
+    /// Pedido para abrir a tela de Eventos (notificação ou barra de menus).
+    @Published var eventsRequest: EventsRequest?
     /// Junta o alerta que chega pela câmera e pelo NVR (mesma câmera física) em um só.
     @Published var mergeDuplicates: Bool {
         didSet { defaults.set(mergeDuplicates, forKey: "alarms.merge") }
@@ -234,10 +240,11 @@ final class AlarmCenter: ObservableObject {
         self.store = store
         let center = UNUserNotificationCenter.current()
         center.delegate = notificationDelegate
-        notificationDelegate.onOpen = { [weak self] in
+        notificationDelegate.onOpen = { [weak self] identifier in
             DispatchQueue.main.async {
                 NSApp.activate(ignoringOtherApps: true)
-                self?.openEventsRequested = true
+                // O identificador da notificação é o id do alerta.
+                self?.eventsRequest = UUID(uuidString: identifier).map(EventsRequest.alert) ?? .list
             }
         }
         center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
@@ -255,7 +262,7 @@ final class AlarmCenter: ObservableObject {
     func clear() {
         AlarmPhotos.remove(events.map(\.id))
         events.removeAll()
-        AppLog.shared.add(.alarm, "Lista de alertas limpa")
+        AppLog.shared.add(.alarm, String(localized: "Lista de alertas limpa"))
         unread = 0
     }
 
@@ -349,7 +356,7 @@ final class AlarmCenter: ObservableObject {
         motionWatchers[camera.id] = watcher
         watcher.start(password: password, source: store.resolvedLiveSource(for: current), sensitivity: macMotionSensitivity)
         deviceStatus[host] = Self.macMotionStatus
-        AppLog.shared.add(.alarm, "Detecção de movimento no Mac ligada", device: current.displayName)
+        AppLog.shared.add(.alarm, String(localized: "Detecção de movimento no Mac ligada"), device: current.displayName)
     }
 
     private func stopMotion(_ id: Camera.ID) {
@@ -387,7 +394,7 @@ final class AlarmCenter: ObservableObject {
     private func handle(_ json: [String: Any], host: String) {
         guard let info = json["AlarmInfo"] as? [String: Any] else { return }
         let channel = (ConfigValue.int(info["Channel"]) ?? 0) + 1
-        let event = info["Event"] as? String ?? "Desconhecido"
+        let event = info["Event"] as? String ?? String(localized: "Desconhecido")
         let isStart = (info["Status"] as? String ?? "Start").lowercased() != "stop"
         let source = store?.cameras.first { $0.host == host && $0.channel == channel }
             ?? store?.cameras.first { $0.host == host && $0.group == nil }
@@ -415,7 +422,7 @@ final class AlarmCenter: ObservableObject {
         let alarm = AlarmEvent(
             date: Date(),
             deviceTime: deviceTime,
-            cameraName: camera?.displayName ?? "\(host) · canal \(channel)",
+            cameraName: camera?.displayName ?? String(localized: "\(host) · canal \(channel)"),
             cameraID: camera?.id,
             channel: channel,
             event: event,
@@ -581,7 +588,7 @@ final class AlarmCenter: ObservableObject {
 /// Mostra as notificações mesmo com o app em primeiro plano (o macOS esconde por padrão)
 /// e abre a tela de Eventos ao clicar.
 private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
-    var onOpen: (() -> Void)?
+    var onOpen: ((String) -> Void)?
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -590,7 +597,7 @@ private final class NotificationDelegate: NSObject, UNUserNotificationCenterDele
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        onOpen?()
+        onOpen?(response.notification.request.identifier)
         completionHandler()
     }
 }

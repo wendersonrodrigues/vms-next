@@ -4,7 +4,7 @@ import SwiftUI
 /// SystemInfo.AlarmOutChannel. AlarmOutType é o modo (AUTO = Schedule, MANUAL, CLOSE = Fechado) e
 /// AlarmOutStatus é o "Estado" do VMS antigo (OPEN = ligada, CLOSE = desligada), usado no modo manual.
 @MainActor
-final class AlarmOutputModel: ObservableObject {
+final class AlarmOutputModel: SettingsDraft {
     struct Output: Identifiable {
         let index: Int
         let name: String
@@ -30,6 +30,28 @@ final class AlarmOutputModel: ObservableObject {
     @Published private(set) var outputCount: Int?
 
     let camera: Camera
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        for output in outputs where ConfigValue.object(in: output.raw) != nil {
+            result["\(output.index).mode"] = output.mode
+            if output.hasState { result["\(output.index).on"] = output.isOn }
+        }
+        return result
+    }
+    var configNames: Set<String> { Set(outputs.map(\.name)) }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { !outputs.isEmpty && hasChanges }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        outputs = [Output(index: 0, name: "Alarm.AlarmOut.[0]", raw: [String: Any](), mode: "AUTO", isOn: false, hasState: true)]
+        outputCount = 1
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -47,6 +69,7 @@ final class AlarmOutputModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -63,6 +86,7 @@ final class AlarmOutputModel: ObservableObject {
                                      isOn: state == "OPEN", hasState: state != nil))
             }
             outputs = result
+            tracker.mark(values)
             if count == 0 {
                 error = String(localized: "Este equipamento não tem saída de alarme (nenhum borne de sirene ou relé).")
             } else if outputs.isEmpty {
@@ -73,11 +97,12 @@ final class AlarmOutputModel: ObservableObject {
         }
     }
 
-    func apply() async {
+    func save() async {
         saving = true
         error = nil
         notice = nil
         defer { saving = false }
+        let sent = values
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             for index in outputs.indices {
@@ -89,6 +114,7 @@ final class AlarmOutputModel: ObservableObject {
                 try await client.setConfig(output.name, updated)
                 outputs[index].raw = updated
             }
+            tracker.mark(sent)
             notice = String(localized: "Saída de alarme aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -116,24 +142,17 @@ struct AlarmOutputView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Form {
-                    if !model.outputs.isEmpty {
-                        Section {
-                            Text("A saída de alarme liga um aparelho conectado aos bornes ALARM OUT do equipamento: sirene, luz ou relé (portão, fechadura). Quais alarmes acionam a saída se escolhe em cada alarme, na opção \"Acionar saída de alarme\".")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
                     ForEach($model.outputs) { $output in
-                        Section("Saída \(output.index + 1)") {
+                        Section {
                             Picker(selection: $output.mode) {
                                 ForEach(model.options(for: output), id: \.value) { option in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(option.label)
-                                        if !option.detail.isEmpty {
+                                        if !option.detail.isEmpty, option.value == output.mode {
                                             Text(option.detail).font(.caption).foregroundStyle(.secondary)
                                         }
                                     }
+                                    .help(option.detail)
                                     .tag(option.value)
                                 }
                             } label: {
@@ -144,11 +163,13 @@ struct AlarmOutputView: View {
                                 Toggle(isOn: $output.isOn) {
                                     FieldLabel(String(localized: "Ligada agora"), original: "Estado",
                                                detail: output.mode == "MANUAL"
-                                                   ? String(localized: "Liga ou desliga a saída na hora ao aplicar.")
-                                                   : String(localized: "Estado atual da saída. Para ligar e desligar por aqui, use o modo Manual."))
+                                                   ? String(localized: "A saída liga ou desliga assim que você salvar.")
+                                                   : String(localized: "Estado atual da saída. Para ligar e desligar por aqui, use o modo Manual."), pinned: true)
                                 }
                                 .disabled(output.mode != "MANUAL")
                             }
+                        } header: {
+                            SectionTitle("Saída \(output.index + 1)", info: String(localized: "A saída de alarme liga um aparelho conectado aos bornes ALARM OUT do equipamento: sirene, luz ou relé (portão, fechadura). Quais alarmes acionam a saída se escolhe em cada alarme, na opção \"Acionar saída de alarme\"."))
                         }
                     }
                     if let message = model.error {
@@ -162,14 +183,8 @@ struct AlarmOutputView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: model.outputs.isEmpty,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 }

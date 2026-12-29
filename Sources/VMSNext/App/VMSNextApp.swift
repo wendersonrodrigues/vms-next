@@ -31,19 +31,15 @@ struct VMSNextApp: App {
                 }
             }
             .environmentObject(store)
-            .tint(Theme.accent)
+            .appControls()
             .onAppear { background.windowOpened() }
             .onDisappear { background.windowClosed() }
         }
         .windowResizability(.contentSize)
         .commands {
-            AppCommands()
+            AppCommands(store: store)
             CommandGroup(replacing: .appInfo) {
-                Button("Sobre o VMS Next") {
-                    NSApp.orderFrontStandardAboutPanel(options: [
-                        .credits: NSAttributedString(string: String(localized: "Criado por Wenderson Rodrigues\nCódigo aberto, licença MIT\ngithub.com/wendersonrodrigues/vms-next")),
-                    ])
-                }
+                Button("Sobre o VMS Next", action: AppInfo.showAbout)
             }
             CommandGroup(replacing: .help) {
                 HelpMenuItems()
@@ -64,7 +60,7 @@ struct VMSNextApp: App {
                 }
             }
             .environmentObject(store)
-            .tint(Theme.accent)
+            .appControls()
             .onAppear { background.windowOpened() }
             .onDisappear { background.windowClosed() }
         }
@@ -80,6 +76,7 @@ struct VMSNextApp: App {
         MenuBarExtra {
             MenuBarPanel()
                 .environmentObject(store)
+                .appControls()
         } label: {
             MenuBarLabel()
         }
@@ -91,12 +88,18 @@ struct VMSNextApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Fecha os arquivos das gravações no Mac para não ficarem corrompidos.
     func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { LocalRecorder.shared.stopAll() }
+        MainActor.assumeIsolated {
+            DownloadQueue.shared.cancelAll()
+            LocalRecorder.shared.stopAll()
+        }
         Thread.sleep(forTimeInterval: 1)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        MainActor.assumeIsolated { AppearanceSettings.shared.apply() }
+        MainActor.assumeIsolated {
+            PlaybackCache.shared.clearOnLaunch()
+            AppearanceSettings.shared.apply()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -9,7 +9,8 @@ let package = Package(
             name: "VMSNext",
             path: "Sources/VMSNext",
             linkerSettings: [.linkedLibrary("sqlite3")]
-        )
+        ),
+        .testTarget(name: "VMSNextTests", dependencies: ["VMSNext"], path: "Tests/VMSNextTests")
     ],
     swiftLanguageModes: [.v5]
 )

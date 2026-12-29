@@ -98,8 +98,8 @@ struct MenuBarLabel: View {
                     .monospacedDigit()
             }
         }
-        .onChange(of: alarms.openEventsRequested) {
-            if alarms.openEventsRequested { showMainWindow(openWindow) }
+        .onChange(of: alarms.eventsRequest) {
+            if alarms.eventsRequest != nil { showMainWindow(openWindow) }
         }
     }
 }
@@ -198,7 +198,7 @@ struct MenuBarPanel: View {
         let event = row.event
         let muted = event.cameraID.map(alarms.mutedCameras.contains) ?? false
         return Button {
-            alarms.openEventsRequested = true
+            alarms.eventsRequest = .alert(event.id)
             showMainWindow(openWindow)
         } label: {
             HStack(spacing: Space.s) {

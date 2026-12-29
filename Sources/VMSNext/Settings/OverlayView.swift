@@ -8,7 +8,7 @@ import SwiftUI
 /// - ChannelTitle: lista com o nome de cada canal.
 /// - fVideo.OSDInfo: até 6 linhas de texto livre com a mesma ideia de visibilidade e posição.
 @MainActor
-final class OverlayModel: ObservableObject {
+final class OverlayModel: SettingsDraft {
     struct Title {
         var live: Bool
         var recorded: Bool
@@ -41,6 +41,60 @@ final class OverlayModel: ObservableObject {
     private var originalName: String?
     private var widgetName: String { "AVEnc.VideoWidget.[\(camera.channel - 1)]" }
 
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if let widget = ConfigValue.object(in: widgetRaw) {
+            Self.add(channelTitle, of: widget["ChannelTitleAttribute"], key: "channelTitle", to: &result)
+            Self.add(timeTitle, of: widget["TimeTitleAttribute"], key: "timeTitle", to: &result)
+            if widget["Covers"] is [[String: Any]] { result["masks"] = masks.map(Self.devicePos) }
+        }
+        if let channelName { result["name"] = channelName.trimmingCharacters(in: .whitespaces) }
+        if hasExtraText, let osd = ConfigValue.object(in: osdRaw),
+           let first = (osd["OSDInfo"] as? [[String: Any]])?.first {
+            result["extraLines"] = extraLines
+            if let widget = first["OSDInfoWidget"] as? [String: Any] {
+                result["extraLive"] = extraTitle.live
+                result["extraRecorded"] = extraTitle.recorded
+                if let pos = widget["RelativePos"] as? [Int], pos.count >= 4 {
+                    result["extraPosition"] = [Self.device(extraTitle.position.x), Self.device(extraTitle.position.y)]
+                }
+            }
+        }
+        return result
+    }
+
+    private static func add(_ title: Title?, of raw: Any?, key: String, to result: inout [String: AnyHashable]) {
+        guard let title, let attribute = raw as? [String: Any] else { return }
+        result["\(key).live"] = title.live
+        result["\(key).recorded"] = title.recorded
+        if ((attribute["RelativePos"] as? [Any])?.compactMap(ConfigValue.int).count ?? 0) >= 2 {
+            result["\(key).position"] = [device(title.position.x), device(title.position.y)]
+        }
+    }
+
+    var configNames: Set<String> { [widgetName, "ChannelTitle", "fVideo.OSDInfo"] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { (channelTitle != nil || timeTitle != nil || channelName != nil) && hasChanges }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        let attribute: [String: Any] = ["PreviewBlend": true, "EncodeBlend": true, "RelativePos": [100, 200, 0, 0]]
+        widgetRaw = [
+            "ChannelTitleAttribute": attribute, "TimeTitleAttribute": attribute, "ChannelTitle": ["Name": "Canal"],
+            "Covers": [["RelativePos": [1000, 1000, 3000, 3000]], ["RelativePos": [0, 0, 0, 0]]], "CoversNum": 1,
+        ] as [String: Any]
+        titlesRaw = Array(repeating: "Canal", count: camera.channel)
+        osdRaw = ["OSDInfo": [["Info": ["linha", ""], "OSDInfoWidget": attribute] as [String: Any]]]
+        readWidget()
+        readName()
+        readExtraText()
+        tracker.mark(values)
+    }
+
     init(camera: Camera) {
         self.camera = camera
     }
@@ -61,40 +115,54 @@ final class OverlayModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             widgetRaw = try? await client.getConfig(widgetName)
-            if let widget = ConfigValue.object(in: widgetRaw) {
-                channelTitle = Self.title(widget["ChannelTitleAttribute"])
-                timeTitle = Self.title(widget["TimeTitleAttribute"])
-                let covers = widget["Covers"] as? [[String: Any]] ?? []
-                maxMasks = covers.count
-                let active = min(ConfigValue.int(widget["CoversNum"]) ?? 0, covers.count)
-                masks = covers.prefix(active).map { Self.rect($0["RelativePos"]) }
-            }
+            readWidget()
             titlesRaw = await Self.readTitles(client)
-            if let titles = titlesRaw, titles.indices.contains(camera.channel - 1) {
-                channelName = Self.name(titles[camera.channel - 1])
-                originalName = channelName
-            }
+            readName()
             osdRaw = try? await client.getConfig("fVideo.OSDInfo")
-            // O VMS antigo só mostra o texto extra com SupportOSDInfo, mas ele funciona nas câmeras testadas
-            // sem essa capacidade; o VMS Next mostra sempre que a câmera tiver o fVideo.OSDInfo.
-            if let osd = ConfigValue.object(in: osdRaw), let first = (osd["OSDInfo"] as? [[String: Any]])?.first {
-                extraLines = (first["Info"] as? [String]) ?? []
-                hasExtraText = true
-                if let widget = first["OSDInfoWidget"] { extraTitle = Self.title(widget) ?? extraTitle }
-            }
+            readExtraText()
             if channelTitle == nil && timeTitle == nil && channelName == nil {
                 error = String(localized: "Este equipamento não informou o texto sobre a imagem. Use \"Diagnóstico…\" e me envie o resultado.")
             }
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    private func readWidget() {
+        guard let widget = ConfigValue.object(in: widgetRaw) else { return }
+        channelTitle = Self.title(widget["ChannelTitleAttribute"])
+        timeTitle = Self.title(widget["TimeTitleAttribute"])
+        let covers = widget["Covers"] as? [[String: Any]] ?? []
+        maxMasks = covers.count
+        let active = min(ConfigValue.int(widget["CoversNum"]) ?? 0, covers.count)
+        masks = covers.prefix(active).map { Self.rect($0["RelativePos"]) }
+    }
+
+    private func readName() {
+        if let titles = titlesRaw, titles.indices.contains(camera.channel - 1) {
+            channelName = Self.name(titles[camera.channel - 1])
+            originalName = channelName
+        }
+    }
+
+    private func readExtraText() {
+        // O VMS antigo só mostra o texto extra com SupportOSDInfo, mas ele funciona nas câmeras testadas
+        // sem essa capacidade; o VMS Next mostra sempre que a câmera tiver o fVideo.OSDInfo.
+        if let osd = ConfigValue.object(in: osdRaw), let first = (osd["OSDInfo"] as? [[String: Any]])?.first {
+            extraLines = (first["Info"] as? [String]) ?? []
+            hasExtraText = true
+            if let widget = first["OSDInfoWidget"] { extraTitle = Self.title(widget) ?? extraTitle }
+        }
+    }
+
+    func save() async {
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -156,6 +224,7 @@ final class OverlayModel: ObservableObject {
                 try await client.setConfig("fVideo.OSDInfo", updated)
                 osdRaw = updated
             }
+            tracker.mark(sent)
             notice = String(localized: "Texto na imagem aplicado.")
         } catch {
             self.error = error.localizedDescription
@@ -261,7 +330,7 @@ struct OverlayView: View {
                         Section("Nome do canal") {
                             if model.channelName != nil {
                                 TextField(text: Binding(get: { model.channelName ?? "" }, set: { model.channelName = $0 })) {
-                                    FieldLabel("Texto", original: "Nome do canal",
+                                    FieldLabel(String(localized: "Texto"), original: "Nome do canal",
                                                detail: String(localized: "Nome escrito sobre a imagem."))
                                 }
                             }
@@ -287,10 +356,7 @@ struct OverlayView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: (model.channelTitle == nil && model.timeTitle == nil && model.channelName == nil),
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
         .onAppear {
@@ -299,9 +365,6 @@ struct OverlayView: View {
                          source: store.resolvedLiveSource(for: camera))
         }
         .onDisappear { stream.stop() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 
     // MARK: - Imagem com os elementos arrastáveis
@@ -335,7 +398,7 @@ struct OverlayView: View {
         }
         .aspectRatio(size, contentMode: .fit)
         .frame(maxHeight: 360)
-        .background(Color.black)
+        .background(Theme.stage)
         .clipShape(RoundedRectangle(cornerRadius: Radius.small))
         .frame(maxWidth: .infinity)
     }
@@ -441,10 +504,8 @@ struct OverlayView: View {
             }
             .disabled(!model.canAddMask)
         } header: {
-            Text("Máscaras de privacidade (Máscara privac.)")
-        } footer: {
-            Text("Retângulos pretos que escondem partes da imagem, como a janela de um vizinho. Ficam escondidas também nas gravações. Até \(model.maxMasks).")
-                .foregroundStyle(.secondary)
+            SectionTitle("Máscaras de privacidade", original: "Máscara privac.",
+                         info: String(localized: "Retângulos pretos que escondem partes da imagem, como a janela de um vizinho. Ficam escondidas também nas gravações. Até \(model.maxMasks)."))
         }
     }
 
@@ -461,10 +522,8 @@ struct OverlayView: View {
             }
             visibility($model.extraTitle, original: "OSD Enable")
         } header: {
-            Text("Texto extra (OSD)")
-        } footer: {
-            Text("Até \(max(6, model.extraLines.count)) linhas de texto livre sobre a imagem, como endereço ou telefone. Não existe no VMS antigo.")
-                .foregroundStyle(.secondary)
+            SectionTitle("Texto extra", original: "OSD",
+                         info: String(localized: "Até \(max(6, model.extraLines.count)) linhas de texto livre sobre a imagem, como endereço ou telefone."))
         }
     }
 }

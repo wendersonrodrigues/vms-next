@@ -5,23 +5,23 @@ import SwiftUI
 /// (General.Location), saída automática (General.General), fuso horário (System.TimeZone) e nome do equipamento
 /// (NetWork.NetCommon.HostName, o "Device Name" do VMS antigo; o MachineName de General.General fica "LocalHost").
 @MainActor
-final class DateTimeModel: ObservableObject {
+final class DateTimeModel: SettingsDraft {
     static let dateFormats: [(value: String, label: String)] = [
         ("DDMMYY", String(localized: "Dia/Mês/Ano")), ("MMDDYY", String(localized: "Mês/Dia/Ano")), ("YYMMDD", String(localized: "Ano/Mês/Dia")),
     ]
-    static let separators: [(value: String, label: String)] = [("/", "/  (barra)"), ("-", String(localized: "-  (traço)")), (".", ".  (ponto)")]
-    static let timeFormats: [(value: String, label: String)] = [("24", "24 horas"), ("12", String(localized: "12 horas (AM/PM)"))]
+    static let separators: [(value: String, label: String)] = [("/", String(localized: "/  (barra)")), ("-", String(localized: "-  (traço)")), (".", String(localized: ".  (ponto)"))]
+    static let timeFormats: [(value: String, label: String)] = [("24", String(localized: "24 horas")), ("12", String(localized: "12 horas (AM/PM)"))]
     static let languages: [(value: String, label: String)] = [
         ("Brazilian", String(localized: "Português (Brasil)")), ("Portugal", String(localized: "Português (Portugal)")), ("English", String(localized: "Inglês")),
-        ("Spanish", "Espanhol"), ("SimpChinese", String(localized: "Chinês simplificado")),
+        ("Spanish", String(localized: "Espanhol")), ("SimpChinese", String(localized: "Chinês simplificado")),
     ]
     /// Nomes dos idiomas que a câmera informa em MultiLanguage.
     static let languageNames = [
         "Brazilian": String(localized: "Português (Brasil)"), "Portugal": String(localized: "Português (Portugal)"), "English": String(localized: "Inglês"),
-        "Spanish": "Espanhol", "SimpChinese": String(localized: "Chinês simplificado"), "TradChinese": String(localized: "Chinês tradicional"),
-        "Russian": "Russo", "Japanese": String(localized: "Japonês"), "Turkey": "Turco", "Turkish": "Turco", "French": String(localized: "Francês"),
-        "German": String(localized: "Alemão"), "Italian": "Italiano", "Korean": "Coreano", "Arabic": String(localized: "Árabe"), "Polish": String(localized: "Polonês"),
-        "Vietnamese": "Vietnamita", "Thai": String(localized: "Tailandês"), "Hebrew": "Hebraico", "Czech": "Tcheco",
+        "Spanish": String(localized: "Espanhol"), "SimpChinese": String(localized: "Chinês simplificado"), "TradChinese": String(localized: "Chinês tradicional"),
+        "Russian": String(localized: "Russo"), "Japanese": String(localized: "Japonês"), "Turkey": String(localized: "Turco"), "Turkish": String(localized: "Turco"), "French": String(localized: "Francês"),
+        "German": String(localized: "Alemão"), "Italian": String(localized: "Italiano"), "Korean": String(localized: "Coreano"), "Arabic": String(localized: "Árabe"), "Polish": String(localized: "Polonês"),
+        "Vietnamese": String(localized: "Vietnamita"), "Thai": String(localized: "Tailandês"), "Hebrew": String(localized: "Hebraico"), "Czech": String(localized: "Tcheco"),
     ]
     static let videoFormats: [(value: String, label: String)] = [("NTSC", String(localized: "NTSC (Brasil, Américas)")), ("PAL", String(localized: "PAL (Europa, Ásia)"))]
     /// Lista de fusos do VMS antigo (tela Config. do sistema), na mesma ordem, em minutos a leste de UTC.
@@ -65,7 +65,6 @@ final class DateTimeModel: ObservableObject {
     @Published var ntpServerMode: Int?
     /// Fuso em minutos a leste de UTC (System.TimeZone); nil se a câmera não tiver essa configuração.
     @Published var timeZoneMinutes: Int?
-    @Published var confirmingTimeZone = false
     @Published var language: String?
     @Published var videoFormat: String?
     /// Idiomas que a câmera aceita (capacidade MultiLanguage), como na lista do VMS antigo.
@@ -85,6 +84,62 @@ final class DateTimeModel: ObservableObject {
     private var timeZoneRaw: Any?
     private var loadedTimeZone: Int?
     var timeZoneChanged: Bool { timeZoneMinutes != nil && timeZoneMinutes != loadedTimeZone }
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if let ntp = ConfigValue.object(in: ntpRaw) {
+            result["ntpEnabled"] = ntpEnabled
+            if ntp["Server"] is [String: Any] { result["ntpServer"] = ntpServer.trimmingCharacters(in: .whitespaces) }
+            result["ntpPeriod"] = ntpPeriod
+            if let ntpServerMode { result["ntpServerMode"] = ntpServerMode }
+        }
+        if let location = ConfigValue.object(in: locationRaw) {
+            result["dateFormat"] = dateFormat
+            result["separator"] = separator
+            result["timeFormat"] = timeFormat
+            if hasDST, location["DSTRule"] is String { result["dst"] = dstOn }
+            if let language { result["language"] = language }
+            if let videoFormat { result["videoFormat"] = videoFormat }
+        }
+        if ConfigValue.object(in: commonRaw) != nil, let hostName {
+            result["hostName"] = hostName.trimmingCharacters(in: .whitespaces)
+        }
+        if let general = ConfigValue.object(in: generalRaw) {
+            if let autoLogout { result["autoLogout"] = autoLogout }
+            if let overwrite, general["OverWrite"] is String { result["overwrite"] = overwrite }
+        }
+        if ConfigValue.object(in: timeZoneRaw) != nil, let timeZoneMinutes { result["timeZone"] = timeZoneMinutes }
+        return result
+    }
+    var configNames: Set<String> { ["NetWork.NetNTP", "General.Location", "NetWork.NetCommon", "General.General", "System.TimeZone"] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { (hasNTP || hasLocation || hasGeneral || timeZoneMinutes != nil) && hasChanges }
+
+    /// Trocar o fuso muda o horário local do equipamento (e o das gravações novas): pede confirmação antes.
+    var savePrompt: SavePrompt? {
+        guard timeZoneChanged else { return nil }
+        return SavePrompt(
+            title: String(localized: "Trocar o fuso horário para \(Self.timeZoneLabel(timeZoneMinutes ?? 0))?"),
+            message: String(localized: "A hora mostrada e gravada pelo equipamento muda junto. Gravações já feitas ficam com o horário antigo."),
+            button: String(localized: "Trocar o fuso"))
+    }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        ntpRaw = ["Server": ["Name": "pool.ntp.org"]]
+        commonRaw = ["HostName": "Camera"]
+        timeZoneRaw = ["timeMin": 180]
+        hasNTP = true
+        hasGeneral = true
+        ntpServer = "pool.ntp.org"
+        hostName = "Camera"
+        timeZoneMinutes = -180
+        loadedTimeZone = -180
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -98,6 +153,7 @@ final class DateTimeModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -140,6 +196,7 @@ final class DateTimeModel: ObservableObject {
                 hasGeneral = true
                 hostName = name
             }
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
@@ -161,16 +218,12 @@ final class DateTimeModel: ObservableObject {
         }
     }
 
-    /// Trocar o fuso muda o horário local do equipamento (e o das gravações novas): pede confirmação antes.
-    func apply(confirmed: Bool = false) async {
-        if timeZoneChanged && !confirmed {
-            confirmingTimeZone = true
-            return
-        }
+    func save() async {
         saving = true
         error = nil
         notice = nil
         defer { saving = false }
+        let sent = values
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             if let raw = ntpRaw, var ntp = ConfigValue.object(in: raw) {
@@ -220,6 +273,7 @@ final class DateTimeModel: ObservableObject {
                 loadedTimeZone = minutes
                 await readClock(client)
             }
+            tracker.mark(sent)
             notice = String(localized: "Configuração aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -289,22 +343,9 @@ struct DateTimeView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: (!model.hasNTP && !model.hasLocation && !model.hasGeneral && model.timeZoneMinutes == nil),
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .confirmationDialog("Trocar o fuso horário para \(DateTimeModel.timeZoneLabel(model.timeZoneMinutes ?? 0))?",
-                            isPresented: $model.confirmingTimeZone) {
-            Button("Trocar o fuso") { Task { await model.apply(confirmed: true) } }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("A hora mostrada e gravada pelo equipamento muda junto. Gravações já feitas ficam com o horário antigo.")
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 
     private var clockSection: some View {

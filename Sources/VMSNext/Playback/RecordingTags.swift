@@ -9,9 +9,87 @@ struct TaggedRecording: Codable, Hashable, Identifiable {
     let begin: Date
     let end: Date
     var tags: [String]
+    /// Instantes marcados em cada tag, em segundos inteiros desde o início da gravação. A tag continua valendo para
+    /// o arquivo todo. Opcional: o arquivo sem o campo abre igual, e vazio ele não vai para o JSON.
+    var moments: [String: [TimeInterval]]? = nil
 
     var kind: Recording.Kind {
         Recording(fileName: fileName, begin: begin, end: end, sizeKB: 0, channel: 0).kind
+    }
+
+    /// Põe a tag e, com instante, marca também aquele segundo (o mesmo segundo não repete).
+    mutating func add(_ tag: String, at second: TimeInterval?) {
+        if !tags.contains(tag) { tags.append(tag) }
+        guard let second = second.map({ $0.rounded(.down) }) else { return }
+        var list = moments?[tag] ?? []
+        guard !list.contains(second) else { return }
+        list.append(second)
+        moments = (moments ?? [:]).merging([tag: list.sorted()]) { _, new in new }
+    }
+
+    /// Tira a tag e os instantes dela.
+    mutating func remove(_ tag: String) {
+        tags.removeAll { $0 == tag }
+        moments?[tag] = nil
+        if moments?.isEmpty == true { moments = nil }
+    }
+
+    /// Tira uma marca; a tag fica no arquivo, mesmo sem nenhuma.
+    mutating func removeMoment(_ tag: String, at second: TimeInterval) {
+        guard var list = moments?[tag] else { return }
+        list.removeAll { $0 == second.rounded(.down) }
+        moments?[tag] = list.isEmpty ? nil : list
+        if moments?.isEmpty == true { moments = nil }
+    }
+
+    /// Segundo inteiro do vídeo naquele horário, dentro da gravação; nil sem horário.
+    static func instant(_ clock: Date?, in recording: Recording) -> TimeInterval? {
+        guard let clock else { return nil }
+        let length = max(recording.end.timeIntervalSince(recording.begin), 0)
+        return min(max(clock.timeIntervalSince(recording.begin), 0), length).rounded(.down)
+    }
+}
+
+/// Uma marca na linha do tempo: a tag num instante da gravação.
+struct TagMoment: Identifiable, Equatable {
+    let recording: Recording
+    let tag: String
+    let date: Date
+
+    var id: String { "\(recording.id)|\(tag)|\(Int(second))" }
+    /// Segundos desde o início da gravação.
+    var second: TimeInterval { date.timeIntervalSince(recording.begin).rounded() }
+    /// "Entrega, 14:32:08".
+    @MainActor var title: String { "\(tag), \(RecordingTimeline.clockText(date))" }
+
+    /// As marcas dos vídeos da lista, por horário. Fotos ficam de fora: a de mesmo início repetiria as do vídeo.
+    static func list(in recordings: [Recording], items: [String: TaggedRecording], cameraID: Camera.ID) -> [TagMoment] {
+        recordings.filter { !$0.isPhoto }.flatMap { recording -> [TagMoment] in
+            let moments = items[RecordingTags.key(cameraID, recording.begin)]?.moments ?? [:]
+            return moments.flatMap { tag, seconds in
+                seconds.map { TagMoment(recording: recording, tag: tag, date: recording.begin.addingTimeInterval($0)) }
+            }
+        }
+        .sorted { ($0.date, $0.tag, $0.recording.id) < ($1.date, $1.tag, $1.recording.id) }
+    }
+}
+
+/// Uma linha da lista "vídeos com a tag": uma marca ou, sem marca nessa tag, o vídeo.
+struct TagEntry: Identifiable, Equatable {
+    let item: TaggedRecording
+    /// Instante marcado, em segundos desde o início; nil = o vídeo desde o começo.
+    let second: TimeInterval?
+
+    var id: String { "\(item.id)|\(second.map { String(Int($0)) } ?? "")" }
+    var date: Date { item.begin.addingTimeInterval(second ?? 0) }
+
+    /// Do mais recente para o mais antigo.
+    static func list(_ tag: String, in items: [TaggedRecording]) -> [TagEntry] {
+        items.flatMap { item -> [TagEntry] in
+            let seconds = item.moments?[tag] ?? []
+            return seconds.isEmpty ? [TagEntry(item: item, second: nil)] : seconds.map { TagEntry(item: item, second: $0) }
+        }
+        .sorted { $0.date > $1.date }
     }
 }
 
@@ -29,12 +107,29 @@ final class RecordingTags: ObservableObject {
         return dir.appendingPathComponent("recording-tags.json")
     }()
 
+    /// O arquivo existe e não abriu: antes de gravar por cima, guarda uma cópia ao lado.
+    private var unreadable = false
+
     private init() {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         if let data = try? Data(contentsOf: fileURL),
            let saved = try? JSONDecoder().decode([TaggedRecording].self, from: data)
         {
             items = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        } else {
+            unreadable = true
         }
+    }
+
+    /// Cópia em "<nome>.bak" (ou "<nome>.2.bak"…, sem apagar uma cópia anterior); false = não deu para copiar.
+    private nonisolated static func backUp(_ url: URL) -> Bool {
+        var copy = url.appendingPathExtension("bak")
+        var number = 2
+        while FileManager.default.fileExists(atPath: copy.path) {
+            copy = URL(fileURLWithPath: "\(url.path).\(number).bak")
+            number += 1
+        }
+        return (try? FileManager.default.copyItem(at: url, to: copy)) != nil
     }
 
     /// Chave pela câmera e pelo início do trecho. O nome do arquivo não serve: enquanto a câmera ainda está
@@ -60,17 +155,22 @@ final class RecordingTags: ObservableObject {
         Set(recordings.filter { !(items[Self.key(camera.id, $0.begin)]?.tags.isEmpty ?? true) }.map(\.fileName))
     }
 
-    func add(_ tag: String, to recording: Recording, camera: Camera) {
+    func moments(in recordings: [Recording], camera: Camera) -> [TagMoment] {
+        TagMoment.list(in: recordings, items: items, cameraID: camera.id)
+    }
+
+    /// `second`: instante do vídeo a marcar (nil = a tag vale só para o arquivo).
+    func add(_ tag: String, to recording: Recording, camera: Camera, at second: TimeInterval? = nil) {
         let name = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         // Reaproveita a grafia de uma tag que já existe ("Entrega" e "entrega" são a mesma).
         let existing = allTags.first { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
-        let finalName = existing?.name ?? name
         let key = Self.key(camera.id, recording.begin)
-        var item = items[key] ?? TaggedRecording(cameraID: camera.id, fileName: recording.fileName,
-                                                 begin: recording.begin, end: recording.end, tags: [])
-        guard !item.tags.contains(finalName) else { return }
-        item.tags.append(finalName)
+        let old = items[key]
+        var item = old ?? TaggedRecording(cameraID: camera.id, fileName: recording.fileName,
+                                          begin: recording.begin, end: recording.end, tags: [])
+        item.add(existing?.name ?? name, at: second)
+        guard item != old else { return }
         items[key] = item
         save()
     }
@@ -78,8 +178,16 @@ final class RecordingTags: ObservableObject {
     func remove(_ tag: String, from recording: Recording, camera: Camera) {
         let key = Self.key(camera.id, recording.begin)
         guard var item = items[key] else { return }
-        item.tags.removeAll { $0 == tag }
+        item.remove(tag)
         items[key] = item.tags.isEmpty ? nil : item
+        save()
+    }
+
+    func removeMoment(_ moment: TagMoment, camera: Camera) {
+        let key = Self.key(camera.id, moment.recording.begin)
+        guard var item = items[key] else { return }
+        item.removeMoment(moment.tag, at: moment.second)
+        items[key] = item
         save()
     }
 
@@ -89,38 +197,27 @@ final class RecordingTags: ObservableObject {
     }
 
     private func save() {
+        if unreadable {
+            guard Self.backUp(fileURL) else { return }
+            unreadable = false
+        }
         let data = try? JSONEncoder().encode(Array(items.values).sorted { $0.begin < $1.begin })
         try? data?.write(to: fileURL, options: .atomic)
     }
 }
 
-/// Texto digitado e tag escolhida na janelinha de tags (ObservableObject no lugar de @State, que precisa do Xcode).
+/// O que a janelinha de tags guarda enquanto está aberta: nasce no clique que a abre, texto digitado e tag escolhida (ObservableObject no lugar de @State, que precisa do Xcode).
 final class TagPopoverState: ObservableObject {
     @Published var query = ""
     /// Tag clicada: mostra os vídeos com ela.
     @Published var filter: String?
-}
+    /// O vídeo e o instante de quando a janelinha abriu: com ela aberta, o vídeo pode seguir ou passar ao próximo.
+    let current: Recording?
+    let second: TimeInterval?
 
-/// Botão "Tags" do cabeçalho das Gravações, no mesmo formato dos ‹ tipo ›.
-struct RecordingTagButton: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Space.xs) {
-                Image(systemName: count > 0 ? "tag.fill" : "tag")
-                Text(count > 0 ? String(localized: "Tags (\(count))") : String(localized: "Tags"))
-            }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, Space.s)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: Radius.small + 2).fill(Color.primary.opacity(0.05)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Colocar tags no vídeo e ver os vídeos de uma tag")
+    init(current: Recording?, second: TimeInterval?) {
+        self.current = current
+        self.second = second
     }
 }
 
@@ -128,12 +225,19 @@ struct RecordingTagButton: View {
 /// existem. Clicar numa tag lista os vídeos com ela (de qualquer dia), para abrir de novo.
 struct RecordingTagsPopover: View {
     let camera: Camera
-    /// Vídeo que está tocando ou escolhido (nil = nenhum).
-    let current: Recording?
-    let onOpen: (TaggedRecording) -> Void
+    /// Abre um vídeo da lista, no instante marcado (nil = desde o começo).
+    let onOpen: (TaggedRecording, TimeInterval?) -> Void
 
     @ObservedObject private var tags = RecordingTags.shared
-    @StateObject private var state = TagPopoverState()
+    @ObservedObject var state: TagPopoverState
+
+    private var current: Recording? { state.current }
+
+    /// Horário do instante guardado, como aparece na janelinha e nas marcas.
+    private var instantText: String? {
+        guard let current, let second = state.second else { return nil }
+        return RecordingTimeline.clockText(current.begin.addingTimeInterval(second))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
@@ -160,6 +264,12 @@ struct RecordingTagsPopover: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    if let instantText {
+                        Label(String(localized: "Marcar às \(instantText)"), systemImage: "mappin")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                            .help("A tag colocada aqui também marca este ponto do vídeo")
+                    }
                 }
                 let mine = tags.tags(of: current, camera: camera)
                 if mine.isEmpty {
@@ -228,7 +338,7 @@ struct RecordingTagsPopover: View {
 
     private func addTyped() {
         guard let current, !trimmedQuery.isEmpty else { return }
-        tags.add(trimmedQuery, to: current, camera: camera)
+        tags.add(trimmedQuery, to: current, camera: camera, at: state.second)
         state.query = ""
     }
 
@@ -249,7 +359,7 @@ struct RecordingTagsPopover: View {
         .foregroundStyle(.white)
         .padding(.horizontal, Space.s)
         .padding(.vertical, Space.xxs + 1)
-        .background(Capsule().fill(Theme.accent))
+        .background(Capsule().fill(Theme.accentFill))
     }
 
     private func tagRow(_ name: String, count: Int) -> some View {
@@ -270,8 +380,27 @@ struct RecordingTagsPopover: View {
             .buttonStyle(.plain)
             .help("Ver os vídeos com esta tag")
             if let current {
+                // Tag que o vídeo já tem: marca também o instante da janelinha.
+                if onVideo, let second = state.second, let instantText {
+                    let marked = tags.moments(in: [current], camera: camera).contains { $0.tag == name && $0.second == second }
+                    let help = String(localized: "Marcar \(name) às \(instantText)")
+                    Button {
+                        tags.add(name, to: current, camera: camera, at: second)
+                    } label: {
+                        Image(systemName: "mappin")
+                            .foregroundStyle(marked ? Theme.accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(marked)
+                    .help(help)
+                    .accessibilityLabel(help)
+                }
                 Button {
-                    if onVideo { tags.remove(name, from: current, camera: camera) } else { tags.add(name, to: current, camera: camera) }
+                    if onVideo {
+                        tags.remove(name, from: current, camera: camera)
+                    } else {
+                        tags.add(name, to: current, camera: camera, at: state.second)
+                    }
                 } label: {
                     Image(systemName: onVideo ? "checkmark.circle.fill" : "plus.circle")
                         .foregroundStyle(onVideo ? Theme.accent : .secondary)
@@ -308,14 +437,21 @@ struct RecordingTagsPopover: View {
             } else {
                 ScrollView {
                     VStack(spacing: Space.xxs) {
-                        ForEach(list) { item in
-                            Button { onOpen(item) } label: {
+                        ForEach(TagEntry.list(tag, in: list)) { entry in
+                            let item = entry.item
+                            Button { onOpen(item, entry.second) } label: {
                                 HStack(spacing: Space.s) {
                                     Circle().fill(item.kind.color).frame(width: 8, height: 8)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(item.begin.formatted(date: .abbreviated, time: .omitted))
-                                        Text("\(item.kind.label) · \(timeRange(item.begin, item.end))")
-                                            .font(.caption).foregroundStyle(.secondary)
+                                        Text(AppPreferences.shared.dayFormat.text(item.begin))
+                                        if entry.second != nil {
+                                            Label(String(localized: "\(item.kind.label) · às \(RecordingTimeline.clockText(entry.date))"),
+                                                  systemImage: "mappin")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        } else {
+                                            Text("\(item.kind.label) · \(timeRange(item.begin, item.end))")
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
                                     }
                                     Spacer()
                                     Image(systemName: "play.circle").foregroundStyle(Theme.accent)
@@ -326,7 +462,8 @@ struct RecordingTagsPopover: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help("Abrir este vídeo")
+                            .help(entry.second != nil ? String(localized: "Abrir neste ponto")
+                                                      : String(localized: "Abrir este vídeo"))
                         }
                     }
                 }

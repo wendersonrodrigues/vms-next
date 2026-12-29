@@ -71,7 +71,10 @@ struct ConfigField: Identifiable {
 struct ConfigSection: Identifiable {
     let id = UUID()
     let title: String
+    /// Explicação da seção, no ⓘ do título.
     var footer: String?
+    /// Aviso que não pode ficar escondido no ⓘ: continua escrito embaixo.
+    var pinnedFooter = false
     let fields: [ConfigField]
     /// Função que o equipamento precisa ter em SystemFunction, ex.: "NetServerFunction.NetNat".
     var requires: String?
@@ -103,13 +106,12 @@ struct ConfigFormSpec {
 }
 
 @MainActor
-final class ConfigFormModel: ObservableObject {
+final class ConfigFormModel: SettingsDraft {
     @Published private(set) var loading = false
     @Published private(set) var saving = false
     @Published private(set) var error: String?
     @Published private(set) var notice: String?
     @Published var diagnosticText: String?
-    @Published var confirming = false
     /// O equipamento salvou, mas só aplica depois de reiniciar (resposta 603).
     @Published var askingRestart = false
     @Published private(set) var objects: [Int: Any] = [:]
@@ -138,7 +140,8 @@ final class ConfigFormModel: ObservableObject {
             let fields = section.fields.filter { field in
                 value(source: field.source, path: field.path) != nil && (field.requires.map(supports) ?? true)
             }
-            return fields.isEmpty ? nil : ConfigSection(title: section.title, footer: section.footer, fields: fields,
+            return fields.isEmpty ? nil : ConfigSection(title: section.title, footer: section.footer,
+                                                        pinnedFooter: section.pinnedFooter, fields: fields,
                                                         action: section.action)
         }
     }
@@ -157,6 +160,17 @@ final class ConfigFormModel: ObservableObject {
         objects.contains { index, object in
             guard let old = loaded[index] else { return false }
             return !(object as AnyObject).isEqual(old)
+        }
+    }
+
+    var configNames: Set<String> { Set(spec.sources.map(\.name)) }
+    var busy: Bool { loading || saving }
+    var importantNotice: String? { askingRestart ? notice : nil }
+
+    var savePrompt: SavePrompt? {
+        spec.confirmApply.map {
+            SavePrompt(title: String(localized: "Salvar as mudanças?"), message: $0,
+                       button: String(localized: "Salvar"), destructive: true)
         }
     }
 
@@ -188,7 +202,7 @@ final class ConfigFormModel: ObservableObject {
         }
     }
 
-    func apply() async {
+    func save() async {
         saving = true
         error = nil
         notice = nil
@@ -432,19 +446,13 @@ struct ConfigFormView: View {
             } else {
                 let sections = model.visibleSections
                 Form {
-                    if let intro = model.spec.intro, !sections.isEmpty {
+                    if let preview = model.spec.preview, !sections.isEmpty {
                         Section {
-                            if let preview = model.spec.preview {
-                                HStack {
-                                    Spacer()
-                                    preview(model)
-                                    Spacer()
-                                }
+                            HStack {
+                                Spacer()
+                                preview(model)
+                                Spacer()
                             }
-                            Text(intro)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     ForEach(sections) { section in
@@ -454,9 +462,12 @@ struct ConfigFormView: View {
                             }
                             if let action = section.action { actionRow(action, section: section.title) }
                         } header: {
-                            Text(section.title)
+                            // A apresentação da tela vai no ⓘ da primeira seção.
+                            let info = [section.id == sections.first?.id ? model.spec.intro : nil,
+                                        section.pinnedFooter ? nil : section.footer].compactMap { $0 }
+                            SectionTitle(combined: section.title, info: info.isEmpty ? nil : info.joined(separator: "\n\n"))
                         } footer: {
-                            if let footer = section.footer {
+                            if section.pinnedFooter, let footer = section.footer {
                                 Text(footer).foregroundStyle(.secondary)
                             }
                         }
@@ -475,32 +486,14 @@ struct ConfigFormView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: !model.hasChanges,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: {
-                               if model.spec.confirmApply != nil {
-                                   model.confirming = true
-                               } else {
-                                   Task { await model.apply() }
-                               }
-                           })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .confirmationDialog("Aplicar as mudanças?", isPresented: $model.confirming) {
-            Button("Aplicar", role: .destructive) { Task { await model.apply() } }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text(model.spec.confirmApply ?? "")
-        }
         .alert("Reiniciar a câmera agora?", isPresented: $model.askingRestart) {
             Button("Reiniciar agora") { Task { await model.restart() } }
             Button("Depois, manualmente", role: .cancel) {}
         } message: {
             Text("A câmera salvou as mudanças, mas só passa a usá-las depois de reiniciar. Enquanto reinicia (cerca de 1 minuto) o vídeo e a gravação param.")
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
         }
     }
 

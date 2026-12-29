@@ -5,12 +5,21 @@ import SwiftUI
 /// de movimento, que vale para os dois. Só aparecem os campos que o equipamento enviar: na câmera há mais
 /// opções do que no NVR, como no VMS antigo.
 @MainActor
-final class SmartAlertModel: ObservableObject {
+final class SmartAlertModel: SettingsDraft {
     enum ActionGroup: String, CaseIterable {
         case record = "Gravar e fotografar"
         case notify = "Avisos"
         case external = "Sirene, relé e PTZ"
         case legacy = "Opções antigas (pouco usadas)"
+
+        var title: String {
+            switch self {
+            case .record: return String(localized: "Gravar e fotografar")
+            case .notify: return String(localized: "Avisos")
+            case .external: return String(localized: "Sirene, relé e PTZ")
+            case .legacy: return String(localized: "Opções antigas (pouco usadas)")
+            }
+        }
     }
 
     struct Spec {
@@ -187,7 +196,60 @@ final class SmartAlertModel: ObservableObject {
     private var humanRaw: Any?
     private var sectionsPerDay = 6
     private var motionName: String { "Detect.MotionDetect.[\(camera.channel - 1)]" }
+    var humanConfigName: String { humanName }
     private var humanName: String { "Detect.HumanDetection.[\(camera.channel - 1)]" }
+
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada. O prefixo da chave diz de qual configuração é.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if let motion = ConfigValue.object(in: motionRaw) {
+            result["motion.enabled"] = motionEnabled
+            if motion["Level"] != nil { result["motion.level"] = motionLevel }
+            if let handler = motion["EventHandler"] as? [String: Any] {
+                for action in actions { result["motion.action.\(action.spec.key)"] = action.isOn }
+                for delay in delays where handler[delay.spec.key] != nil { result["motion.delay.\(delay.spec.key)"] = delay.seconds }
+                if let ptzLink, Self.readPTZLink(handler, index: 0) != nil {
+                    result["motion.ptz"] = [AnyHashable(ptzLink.type), AnyHashable(ptzLink.number)]
+                }
+                if let voiceType, handler["VoiceType"] != nil { result["motion.voiceType"] = voiceType }
+                if let voiceInterval, handler["VoiceTipInterval"] != nil { result["motion.voiceInterval"] = voiceInterval }
+                if hasPeriod, handler["TimeSection"] is [[String]] { result["motion.period"] = period }
+            }
+        }
+        if let human = ConfigValue.object(in: humanRaw) {
+            result["human.enabled"] = humanEnabled
+            if hasHumanSensitivity, human["Sensitivity"] != nil { result["human.sensitivity"] = humanSensitivity }
+            if hasShowTrack, human["ShowTrack"] != nil { result["human.showTrack"] = showTrack }
+            if hasShowRule { result["human.showRule"] = showRule }
+        }
+        if hasVoicePeriod, voicePeriodRaw != nil { result["voice.period"] = voicePeriod }
+        return result
+    }
+    var configNames: Set<String> { [motionName, humanName, voicePeriodName] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { (hasMotion || hasHuman) && hasChanges }
+    var blockReason: String? { validationError }
+
+    /// Depois de gravar a área de aviso: só a detecção de pessoas foi gravada e relida.
+    func markHumanSaved() {
+        tracker.mark(values.filter { $0.key.hasPrefix("human.") })
+    }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        let handler: [String: Any] = [
+            "RecordEnable": true,
+            "TimeSection": Array(repeating: Array(repeating: "0 00:00:00-24:00:00", count: 6), count: 7),
+        ]
+        motionRaw = ["Enable": true, "Level": 3, "EventHandler": handler] as [String: Any]
+        humanRaw = ["Enable": false, "Sensitivity": 2]
+        readMotion()
+        readHuman()
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -217,6 +279,7 @@ final class SmartAlertModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -229,16 +292,18 @@ final class SmartAlertModel: ObservableObject {
             if !hasMotion && !hasHuman {
                 error = String(localized: "Este equipamento não informou detecção de movimento nem de pessoas para o canal \(camera.channel). Use \"Diagnóstico…\" e me envie o resultado.")
             }
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    func save() async {
         if let validationError {
             error = validationError
             return
         }
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -280,6 +345,7 @@ final class SmartAlertModel: ObservableObject {
                 try await client.setConfig(voicePeriodName, sections)
                 voicePeriodRaw = sections
             }
+            tracker.mark(sent)
             notice = String(localized: "Detecção inteligente aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -379,8 +445,12 @@ final class SmartAlertModel: ObservableObject {
             let lines = active.count - areas
             var parts: [String] = []
             if areas > 0 { parts.append(String(localized: "\(areas) área(s)")) }
-            if lines > 0 { parts.append("\(lines) linha(s)") }
-            ruleSummary = parts.isEmpty ? String(localized: "Nenhuma — detecta na imagem toda") : parts.joined(separator: " e ")
+            if lines > 0 { parts.append(String(localized: "\(lines) linha(s)")) }
+            switch parts.count {
+            case 0: ruleSummary = String(localized: "Nenhuma — detecta na imagem toda")
+            case 1: ruleSummary = parts[0]
+            default: ruleSummary = String(localized: "\(parts[0]) e \(parts[1])")
+            }
         }
     }
 
@@ -409,7 +479,8 @@ final class SmartAlertModel: ObservableObject {
     }
 
     /// Grava a área/linha na câmera; devolve uma mensagem de erro ou nil.
-    func saveRule(_ draft: RuleDraft) async -> String? {
+    /// `written`: chamado depois de pedir a gravação, com sucesso ou não.
+    func saveRule(_ draft: RuleDraft, written: () -> Void = {}) async -> String? {
         guard let raw = humanRaw, var human = ConfigValue.object(in: raw),
               var rules = human["PedRule"] as? [[String: Any]], rules.indices.contains(draft.index) else {
             return String(localized: "Regra não encontrada no equipamento.")
@@ -436,6 +507,7 @@ final class SmartAlertModel: ObservableObject {
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             let updated = ConfigValue.replacingObject(in: raw, with: human)
+            defer { written() }
             try await client.setConfig(humanName, updated)
             humanRaw = try await client.getConfig(humanName)
             let saved = (ConfigValue.object(in: humanRaw)?["PedRule"] as? [[String: Any]])?[draft.index]
@@ -443,6 +515,7 @@ final class SmartAlertModel: ObservableObject {
                 return String(localized: "O equipamento aceitou o comando mas manteve o tipo anterior.")
             }
             readHuman()
+            markHumanSaved()
             notice = String(localized: "Área de aviso salva na câmera.")
             return nil
         } catch {
@@ -466,6 +539,8 @@ final class SmartAlertModel: ObservableObject {
 struct SmartAlertView: View {
     @StateObject private var model: SmartAlertModel
 
+    @EnvironmentObject private var unsaved: UnsavedChanges
+
     init(camera: Camera) {
         _model = StateObject(wrappedValue: SmartAlertModel(camera: camera))
     }
@@ -487,7 +562,7 @@ struct SmartAlertView: View {
                     if model.hasPeriod { periodSection.disabled(off) }
                     if model.hasVoicePeriod { voicePeriodSection.disabled(off || !model.voiceEnabled) }
                     legacySection
-                    if let message = model.error ?? model.validationError {
+                    if let message = model.error {
                         Section {
                             Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                         }
@@ -497,17 +572,16 @@ struct SmartAlertView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: model.validationError != nil || (!model.hasMotion && !model.hasHuman),
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
         .sheet(item: $model.editingRule) { draft in
-            RuleEditorView(draft: draft, camera: model.camera) { await model.saveRule($0) }
+            RuleEditorView(draft: draft, camera: model.camera) { draft in
+                await model.saveRule(draft) {
+                    unsaved.changed(endpoint: DeviceMonitor.endpoint(of: model.camera), configs: [model.humanConfigName])
+                }
+            }
+            .sheetControls()
         }
     }
 
@@ -523,7 +597,7 @@ struct SmartAlertView: View {
                         Text([1: String(localized: "Baixa"), 2: String(localized: "Média"), 3: String(localized: "Alta")][value] ?? String(localized: "Nível \(value)")).tag(value)
                     }
                 } label: {
-                    FieldLabel("Sensibilidade", detail: String(localized: "Mais alta reconhece pessoas mais longe ou parcialmente escondidas, mas erra mais."))
+                    FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta reconhece pessoas mais longe ou parcialmente escondidas, mas erra mais."))
                 }
             }
             if model.hasShowTrack {
@@ -561,7 +635,7 @@ struct SmartAlertView: View {
             Picker(selection: $model.motionLevel) {
                 ForEach(model.levelOptions, id: \.self) { Text(SmartAlertModel.levelNames[$0] ?? String(localized: "Nível \($0)")).tag($0) }
             } label: {
-                FieldLabel("Sensibilidade", detail: String(localized: "Mais alta dispara com movimentos menores, mas aumenta os alarmes falsos."))
+                FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta dispara com movimentos menores, mas aumenta os alarmes falsos."))
             }
         }
     }
@@ -571,7 +645,7 @@ struct SmartAlertView: View {
         let actions = model.actions(in: group)
         let delays = model.delays(in: group)
         if !actions.isEmpty || !delays.isEmpty {
-            Section("Ao detectar · \(group.rawValue.lowercased())") {
+            Section("Ao detectar · \(group.title.lowercased())") {
                 ForEach(actions, id: \.wrappedValue.id) { $action in
                     Toggle(isOn: $action.isOn) {
                         FieldLabel(action.spec.title, original: action.spec.original, detail: action.spec.detail)
@@ -602,7 +676,8 @@ struct SmartAlertView: View {
             } label: {
                 FieldLabel(String(localized: "Voz do aviso"), original: "VoiceType",
                            detail: model.voiceEnabled ? String(localized: "O som que a câmera toca pelo alto-falante quando detecta.")
-                                                      : String(localized: "Ligue \"Aviso sonoro na câmera\" acima para escolher a voz."))
+                                                      : String(localized: "Ligue \"Aviso sonoro na câmera\" acima para escolher a voz."),
+                           pinned: !model.voiceEnabled)
             }
         }
         if let interval = model.voiceInterval {
@@ -618,10 +693,8 @@ struct SmartAlertView: View {
         Section {
             ScheduleGrid(slots: $model.voicePeriod, rows: ScheduleRow.period)
         } header: {
-            Text("Horários em que a câmera pode tocar a voz de alarme")
-        } footer: {
-            Text("Fora dos horários marcados a câmera continua detectando e avisando, mas fica em silêncio. Útil para não tocar de dia, com gente em casa.")
-                .foregroundStyle(.secondary)
+            SectionTitle("Horários em que a câmera pode tocar a voz de alarme",
+                         info: String(localized: "Fora dos horários marcados a câmera continua detectando e avisando, mas fica em silêncio. Útil para não tocar de dia, com gente em casa."))
         }
     }
 
@@ -629,10 +702,8 @@ struct SmartAlertView: View {
         Section {
             ScheduleGrid(slots: $model.period, rows: ScheduleRow.period)
         } header: {
-            Text("Horários em que o alarme fica ativo (Período)")
-        } footer: {
-            Text("Fora dos horários marcados, as detecções não disparam alarme. Clique e arraste para marcar ou desmarcar meia hora; botão direito no dia para copiar ou limpar.")
-                .foregroundStyle(.secondary)
+            SectionTitle("Horários em que o alarme fica ativo", original: "Período",
+                         info: String(localized: "Fora dos horários marcados, as detecções não disparam alarme. Clique e arraste para marcar ou desmarcar meia hora; botão direito no dia para copiar ou limpar."))
         }
     }
 

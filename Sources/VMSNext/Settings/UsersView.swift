@@ -26,9 +26,9 @@ final class UsersModel: ObservableObject {
         "Backup": String(localized: "Copiar gravações"), "StorageManager": String(localized: "Gerenciar disco"), "Account": String(localized: "Contas e senhas"),
         "SysInfo": String(localized: "Informações do sistema"), "QueryLog": String(localized: "Ver registro"), "DelLog": String(localized: "Apagar registro"),
         "SysUpgrade": String(localized: "Atualizar firmware"), "AutoMaintain": String(localized: "Manutenção automática"), "TourConfig": String(localized: "Ronda"),
-        "TVadjustConfig": String(localized: "Ajuste da TV"), "GeneralConfig": "Config. geral", "EncodeConfig": String(localized: "Qualidade do vídeo"),
+        "TVadjustConfig": String(localized: "Ajuste da TV"), "GeneralConfig": String(localized: "Config. geral"), "EncodeConfig": String(localized: "Qualidade do vídeo"),
         "NetConfig": String(localized: "Rede"), "AlarmConfig": String(localized: "Alarmes"), "VideoConfig": String(localized: "Imagem"), "PTZControl": String(localized: "Controle PTZ"),
-        "DefaultConfig": String(localized: "Restaurar padrão"), "DigitalManager": String(localized: "Câmeras do NVR"), "ImExport": "Importar/exportar",
+        "DefaultConfig": String(localized: "Restaurar padrão"), "DigitalManager": String(localized: "Câmeras do NVR"), "ImExport": String(localized: "Importar/exportar"),
     ]
 
     /// Resume a lista de permissões: nomes claros e os canais de "Ao vivo"/"Gravações"/"Áudio" agrupados.
@@ -47,7 +47,8 @@ final class UsersModel: ObservableObject {
         let grouped = channels.keys.sorted().map { key -> String in
             let numbers = channels[key]!.sorted()
             let range = numbers.count > 1 && numbers.last! - numbers.first! == numbers.count - 1
-                ? "canais \(numbers.first!)–\(numbers.last!)" : "canal " + numbers.map(String.init).joined(separator: ", ")
+                ? String(localized: "canais \(numbers.first!)–\(numbers.last!)")
+                : String(localized: "canal \(numbers.map(String.init).joined(separator: ", "))")
             return "\(labels[key] ?? key) · \(range)"
         }
         return grouped + plain
@@ -205,7 +206,7 @@ final class UsersModel: ObservableObject {
                 "AuthorityList": authorities, "Group": newGroup, "Memo": newMemo, "Name": name,
                 "Password": DVRIPClient.sofiaHash(newUserPassword), "Reserved": false, "Sharable": true,
             ] as [String: Any])
-            notice = "Conta \(name) criada."
+            notice = String(localized: "Conta \(name) criada.")
             adding = false
             await load()
             return true
@@ -233,7 +234,7 @@ final class UsersModel: ObservableObject {
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             try await client.request(code: 1486, fields: ["Name": account.name])
-            notice = "Conta \(account.name) apagada."
+            notice = String(localized: "Conta \(account.name) apagada.")
             await load()
         } catch {
             self.error = error.localizedDescription
@@ -267,7 +268,7 @@ final class UsersModel: ObservableObject {
             try await client.command(code: 1476, name: "Group", payload: [
                 "AuthorityList": authorities, "Memo": newGroupMemo, "Name": name,
             ] as [String: Any])
-            notice = "Grupo \(name) criado."
+            notice = String(localized: "Grupo \(name) criado.")
             addingGroup = false
             await load()
         } catch {
@@ -291,7 +292,7 @@ final class UsersModel: ObservableObject {
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             try await client.request(code: 1480, fields: ["Name": group.name])
-            notice = "Grupo \(group.name) apagado."
+            notice = String(localized: "Grupo \(group.name) apagado.")
             await load()
         } catch {
             self.error = error.localizedDescription
@@ -360,10 +361,8 @@ struct UsersView: View {
                         }
                         .disabled(model.groups.isEmpty)
                     } header: {
-                        Text("Contas do equipamento (Usuários)")
-                    } footer: {
-                        Text("Administrador pode mudar tudo; usuário comum só vê e faz o que o grupo dele permite. Conta reservada não pode ser apagada.")
-                            .foregroundStyle(.secondary)
+                        SectionTitle("Contas do equipamento", original: "Usuários",
+                                     info: String(localized: "Administrador pode mudar tudo; usuário comum só vê e faz o que o grupo dele permite. Conta reservada não pode ser apagada."))
                     }
                     if !model.groups.isEmpty {
                         Section {
@@ -376,7 +375,7 @@ struct UsersView: View {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(groupLabel(group.name)).fontWeight(.medium)
-                                            Text("\(group.authorities.count) permissões" + (group.memo.isEmpty ? "" : " · \(group.memo)"))
+                                            Text(String(localized: "\(group.authorities.count) permissões") + (group.memo.isEmpty ? "" : " · \(group.memo)"))
                                                 .font(.caption).foregroundStyle(.secondary)
                                         }
                                         Spacer()
@@ -398,10 +397,8 @@ struct UsersView: View {
                                 Label("Adicionar grupo", systemImage: "person.3")
                             }
                         } header: {
-                            Text("Grupos e permissões")
-                        } footer: {
-                            Text("Cada conta recebe as permissões do seu grupo. O grupo novo começa com as permissões de um grupo existente; editar permissões ainda é feito no VMS antigo.")
-                                .foregroundStyle(.secondary)
+                            SectionTitle("Grupos e permissões",
+                                         info: String(localized: "Cada conta recebe as permissões do seu grupo. O grupo novo começa com as permissões de um grupo existente; editar permissões ainda não está disponível aqui."))
                         }
                     }
                     if let error = model.error {
@@ -429,10 +426,10 @@ struct UsersView: View {
         }
         .task { await model.load() }
         .sheet(item: $model.editing) { account in
-            passwordSheet(account)
+            passwordSheet(account).sheetControls()
         }
-        .sheet(isPresented: $model.adding) { addSheet }
-        .sheet(isPresented: $model.addingGroup) { addGroupSheet }
+        .sheet(isPresented: $model.adding) { addSheet.sheetControls() }
+        .sheet(isPresented: $model.addingGroup) { addGroupSheet.sheetControls() }
         .confirmationDialog("Apagar o grupo \(model.deletingGroup?.name ?? "")?",
                             isPresented: Binding(get: { model.deletingGroup != nil }, set: { if !$0 { model.deletingGroup = nil } })) {
             Button("Apagar", role: .destructive) {
@@ -447,18 +444,18 @@ struct UsersView: View {
             }
             Button("Cancelar", role: .cancel) { model.deleting = nil }
         } message: {
-            Text("Quem usa essa conta (iCSee, VMS antigo ou outro app) deixa de conseguir acessar o equipamento.")
+            Text("Quem usa essa conta (iCSee ou outro app) deixa de conseguir acessar o equipamento.")
         }
         .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
+            DiagnosticSheet(text: model.diagnosticText ?? "").sheetControls()
         }
     }
 
     private func groupLabel(_ group: String) -> String {
         switch group.lowercased() {
-        case "admin": return "Administrador"
-        case "user": return "Usuário comum"
-        case "": return "Sem grupo"
+        case "admin": return String(localized: "Administrador")
+        case "user": return String(localized: "Usuário comum")
+        case "": return String(localized: "Sem grupo")
         default: return group
         }
     }
@@ -533,7 +530,7 @@ struct UsersView: View {
             }
             .formStyle(.grouped)
             if account.name == model.appAccount {
-                Label("Esta é a conta que o VMS Next usa. Depois da troca, o app passa a usar a senha nova sozinho. Lembre de atualizar também o iCSee e o VMS antigo.",
+                Label("Esta é a conta que o VMS Next usa. Depois da troca, o app passa a usar a senha nova sozinho. Lembre de atualizar também o iCSee e os outros apps que usam esta conta.",
                       systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -62,6 +62,21 @@ struct ViewTemplate: Codable, Identifiable, Hashable {
     ]
 }
 
+extension ViewTemplate {
+    /// Nome mostrado: o dos modelos prontos é traduzido; o personalizado usa o nome dado a ele.
+    var title: String {
+        switch id {
+        case "grid1": return String(localized: "1 câmera")
+        case "grid2": return String(localized: "4 câmeras")
+        case "big6": return String(localized: "1 grande + 5")
+        case "big8": return String(localized: "1 grande + 7")
+        case "grid3": return String(localized: "9 câmeras")
+        case "grid4": return String(localized: "16 câmeras")
+        default: return name
+        }
+    }
+}
+
 /// Modelos personalizados e quais câmeras ficam em cada quadro, salvos no Mac.
 @MainActor
 final class ViewLayoutStore: ObservableObject {

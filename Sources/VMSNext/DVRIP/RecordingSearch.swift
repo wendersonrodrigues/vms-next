@@ -52,12 +52,17 @@ enum DeviceTime {
 }
 
 extension DVRIPClient {
+    /// Resposta de alguns equipamentos quando não há nenhum arquivo no intervalo.
+    static let noFilesCode = 119
+
     /// Lista as gravações de um canal (base 0) em um intervalo. O equipamento devolve no máximo
     /// 64 itens por consulta, então a busca continua a partir do fim do último arquivo.
     func findRecordings(channel: Int, from start: Date, to end: Date, type: String = "h264", stream: Int = 0) async throws -> [Recording] {
         var results: [Recording] = []
         var cursor = start
         for _ in 0 ..< 50 {
+            // Na continuação, "nenhum arquivo" é o fim da lista.
+            let accepted: Set<Int> = results.isEmpty ? [100, 101] : [100, 101, Self.noFilesCode]
             let response = try await command(code: 1440, name: "OPFileQuery", payload: [
                 "BeginTime": DeviceTime.string(cursor),
                 "EndTime": DeviceTime.string(end),
@@ -66,7 +71,7 @@ extension DVRIPClient {
                 "Event": "*",
                 "Type": type,
                 "StreamType": String(format: "0x%08X", stream),
-            ], accepted: [100, 101]) // 101 = nenhum arquivo no intervalo
+            ], accepted: accepted) // 101 = nenhum arquivo no intervalo
             let items = response["OPFileQuery"] as? [[String: Any]] ?? []
             let page = items.compactMap { item -> Recording? in
                 guard let name = item["FileName"] as? String,

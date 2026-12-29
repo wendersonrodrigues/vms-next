@@ -45,28 +45,28 @@ struct PTZPanel: View {
             Divider()
 
             VStack(spacing: Space.s) {
-                row("Passo") {
+                row(String(localized: "Passo")) {
                     Slider(value: $ptz.speed, in: 1 ... 8, step: 1)
                         .controlSize(.small)
                         .accessibilityLabel("Passo (velocidade)")
                     Text("\(Int(ptz.speed))").monospacedDigit().frame(width: 14, alignment: .trailing)
                 }
                 row("Preset") {
-                    numberPicker($ptz.preset, range: 1 ... 255, label: "Preset")
+                    numberMenu($ptz.preset, Array(1 ... 255), label: "Preset")
                     Spacer(minLength: 0)
                     iconButton("arrow.uturn.forward", String(localized: "Ir para o preset \(ptz.preset)")) { ptz.presetAction(.gotoPreset) }
                     iconButton("plus", String(localized: "Salvar a posição atual no preset \(ptz.preset)")) { ptz.presetAction(.setPreset) }
                     iconButton("minus", String(localized: "Apagar o preset \(ptz.preset)")) { ptz.presetAction(.clearPreset) }
                 }
                 row(String(localized: "Ronda")) {
-                    numberPicker($ptz.tour, range: 1 ... 8, label: String(localized: "Ronda"))
+                    numberMenu($ptz.tour, Array(1 ... 8), label: String(localized: "Ronda"))
                     Spacer(minLength: 0)
                     iconButton("play.fill", String(localized: "Começar a ronda \(ptz.tour)")) { ptz.tourAction(.startTour) }
                     iconButton("stop.fill", String(localized: "Parar a ronda")) { ptz.tourAction(.stopTour) }
                     iconButton("square.grid.3x3.fill", String(localized: "Editar a ronda \(ptz.tour): adicionar, remover ou limpar presets")) {
                         editingTour.on = true
                     }
-                    .popover(isPresented: $editingTour.on, arrowEdge: .trailing) { tourEditor }
+                    .popover(isPresented: $editingTour.on, arrowEdge: .trailing) { tourEditor.appControls() }
                 }
             }
 
@@ -127,7 +127,7 @@ struct PTZPanel: View {
         Grid(horizontalSpacing: Space.xs, verticalSpacing: Space.xs) {
             lensRow("Zoom", minus: ("minus.magnifyingglass", .zoomOut), plus: ("plus.magnifyingglass", .zoomIn))
             lensRow(String(localized: "Íris"), minus: ("circle.dotted", .irisClose), plus: ("circle", .irisOpen))
-            lensRow("Foco", minus: ("minus", .focusNear), plus: ("plus", .focusFar))
+            lensRow(String(localized: "Foco"), minus: ("minus", .focusNear), plus: ("plus", .focusFar))
         }
     }
 
@@ -140,18 +140,27 @@ struct PTZPanel: View {
     }
 
     /// Lista para escolher o número com um clique (no lugar das setinhas, que eram lentas).
-    private func numberPicker(_ value: Binding<Int>, range: ClosedRange<Int>, label: String) -> some View {
-        Picker(label, selection: value) {
-            ForEach(Array(range), id: \.self) { Text("\($0)").tag($0) }
+    private func numberMenu(_ value: Binding<Int>, _ numbers: [Int], label: String) -> some View {
+        Menu {
+            Picker(label, selection: value) {
+                ForEach(numbers, id: \.self) { Text(verbatim: "\($0)").tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.inline)
+        } label: {
+            MenuLabel(title: "\(value.wrappedValue)")
         }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .frame(width: 58)
+        .menuIndicator(.hidden)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value.wrappedValue)")
     }
 
     private func iconButton(_ icon: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).frame(width: 18, height: 14)
+            // Quadrado como as setas: mais largo, a linha não cabe na lista de câmeras estreita.
+            Image(systemName: icon).frame(width: 8, height: 14)
         }
         .controlSize(.small)
         .help(help)
@@ -165,19 +174,13 @@ struct PTZPanel: View {
             Grid(alignment: .leading, horizontalSpacing: Space.m, verticalSpacing: Space.s) {
                 GridRow {
                     Text("Preset")
-                    numberPicker($ptz.preset, range: 1 ... 255, label: "Preset")
+                    numberMenu($ptz.preset, Array(1 ... 255), label: "Preset")
                 }
                 GridRow {
                     Text("Tempo em cada preset")
                     HStack(spacing: Space.xs) {
-                        Picker("Tempo", selection: $ptz.tourDwell) {
-                            ForEach(Array(Set([3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 255, ptz.tourDwell])).sorted(), id: \.self) {
-                                Text("\($0)").tag($0)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(width: 64)
+                        numberMenu($ptz.tourDwell, Set([3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 255, ptz.tourDwell]).sorted(),
+                                   label: String(localized: "Tempo"))
                         Text("s").foregroundStyle(.secondary)
                     }
                 }

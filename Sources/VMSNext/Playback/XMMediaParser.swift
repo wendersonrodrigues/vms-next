@@ -2,6 +2,8 @@ import Foundation
 
 /// Separa o fluxo de mídia da Xiongmai em quadros de vídeo. Cada bloco começa com 00 00 01 Fx:
 /// - FC: quadro I. Cabeçalho de 16 bytes: tipo, fps, largura/8, altura/8, data/hora (u32), tamanho (u32).
+///   Largura e altura têm um byte só e dão a volta acima de 2040 px: o tamanho vem do próprio vídeo
+///   (`CMSampleBuffer.videoSize`).
 /// - FD: quadro P. Cabeçalho de 8 bytes: tamanho (u32).
 /// - FA (áudio): cabeçalho de 8 bytes com tipo (byte 4), taxa (byte 5) e tamanho (u16, bytes 6-7); G.711.
 /// - F9 (informações): mesmo cabeçalho; ignorado.
@@ -16,7 +18,6 @@ final class XMMediaParser {
 
     private(set) var codec: VideoCodec?
     private(set) var fps: Int = 25
-    private(set) var resolution: (width: Int, height: Int)?
     var onFrame: ((Frame) -> Void)?
     /// Áudio G.711 do bloco FA. Tipo 0x0A = lei µ; os demais (0x0E e outros) são tratados como lei A.
     var onAudio: ((_ samples: Data, _ codec: AudioCodec) -> Void)?
@@ -38,7 +39,6 @@ final class XMMediaParser {
                 let length = le32(i + 12)
                 guard n - i >= 16 + length else { break }
                 if buffer[i + 5] > 0 { fps = Int(buffer[i + 5]) }
-                resolution = (Int(buffer[i + 6]) * 8, Int(buffer[i + 7]) * 8)
                 let time = Self.decodeTime(UInt32(le32(i + 8)))
                 if buffer[i + 3] == 0xFC {
                     emit(Array(buffer[(i + 16) ..< (i + 16 + length)]), keyframe: true, time: time)

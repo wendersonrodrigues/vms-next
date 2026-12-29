@@ -23,6 +23,8 @@ final class AppPreferences: ObservableObject {
     /// Foto automática das câmeras na tela a cada `autoSnapshotSeconds`.
     @Published var autoSnapshot: Bool { didSet { defaults.set(autoSnapshot, forKey: "prefs.autoSnap"); AutoSnapshot.shared.reschedule() } }
     @Published var autoSnapshotSeconds: Int { didSet { defaults.set(autoSnapshotSeconds, forKey: "prefs.autoSnapSeconds"); AutoSnapshot.shared.reschedule() } }
+    /// Como as datas aparecem nas Gravações, nos Arquivos, nas tags e nos alertas.
+    @Published var dayFormat: DayFormat { didSet { defaults.set(dayFormat.rawValue, forKey: "prefs.dayFormat") } }
     /// Quantos alertas o histórico guarda.
     @Published var maxEvents: Int { didSet { defaults.set(maxEvents, forKey: "prefs.maxEvents") } }
     // Gravação no Mac ("Config. de gravação" do VMS antigo).
@@ -43,6 +45,17 @@ final class AppPreferences: ObservableObject {
     }
     /// Por quantos dias o Registro do app é guardado.
     @Published var logDays: Int { didSet { defaults.set(logDays, forKey: "prefs.logDays") } }
+    /// Limite dos vídeos assistidos guardados (`PlaybackCache`), de 1 a 50 GB.
+    @Published var playbackCacheGB: Int {
+        didSet {
+            let valid = Self.validCacheGB(playbackCacheGB)
+            if playbackCacheGB != valid { playbackCacheGB = valid }
+            defaults.set(valid, forKey: "prefs.playbackCacheGB")
+            PlaybackCache.shared.trim()
+        }
+    }
+
+    private static func validCacheGB(_ value: Int) -> Int { min(max(value, 1), 50) }
 
     private init() {
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0].appendingPathComponent("VMS Next")
@@ -55,8 +68,10 @@ final class AppPreferences: ObservableObject {
         syncDeviceClock = defaults.bool(forKey: "prefs.syncClock")
         autoSnapshot = defaults.bool(forKey: "prefs.autoSnap")
         autoSnapshotSeconds = defaults.object(forKey: "prefs.autoSnapSeconds") as? Int ?? 300
+        dayFormat = defaults.string(forKey: "prefs.dayFormat").flatMap(DayFormat.init) ?? .short
         maxEvents = defaults.object(forKey: "prefs.maxEvents") as? Int ?? 500
         logDays = defaults.object(forKey: "prefs.logDays") as? Int ?? 30
+        playbackCacheGB = Self.validCacheGB(defaults.object(forKey: "prefs.playbackCacheGB") as? Int ?? 5)
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0].appendingPathComponent("VMS Next")
         recordingFolder = defaults.string(forKey: "prefs.recFolder").map { URL(fileURLWithPath: $0) } ?? movies
         recordReserveMB = defaults.object(forKey: "prefs.recReserve") as? Int ?? 5000

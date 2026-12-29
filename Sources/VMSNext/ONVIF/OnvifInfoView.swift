@@ -46,7 +46,7 @@ struct OnvifInfoView: View {
         .formStyle(.grouped)
         .task(id: camera.id) { await model.load(camera: camera, password: store.password(for: camera)) }
         .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
+            DiagnosticSheet(text: model.diagnosticText ?? "").sheetControls()
         }
     }
 }
@@ -64,14 +64,14 @@ final class OnvifInfoModel: ObservableObject {
         OnvifServices.shared.invalidate(camera)
         do {
             let entry = try await OnvifServices.shared.entry(for: camera)
-            out += "\nServiço: \(entry.client.deviceURL.absoluteString)\nDiferença de relógio: \(Int(entry.client.clockOffset)) s\n"
-            out += "Mídia: \(entry.media.absoluteString)\nPTZ: \(entry.ptz?.absoluteString ?? "—")\nEventos: \(entry.events?.absoluteString ?? "—")\n"
-            out += "Perfil: \(entry.profile ?? "—")\nFoto: \(entry.snapshot?.absoluteString ?? "—")\n"
-            out += "PTZ (endereços tentados): " + entry.ptzCandidates.map(\.path).joined(separator: ", ") + "\n"
+            out += String(localized: "\nServiço: \(entry.client.deviceURL.absoluteString)\nDiferença de relógio: \(Int(entry.client.clockOffset)) s\n")
+            out += String(localized: "Mídia: \(entry.media.absoluteString)\nPTZ: \(entry.ptz?.absoluteString ?? "—")\nEventos: \(entry.events?.absoluteString ?? "—")\n")
+            out += String(localized: "Perfil: \(entry.profile ?? "—")\nFoto: \(entry.snapshot?.absoluteString ?? "—")\n")
+            out += String(localized: "PTZ (endereços tentados): ") + entry.ptzCandidates.map(\.path).joined(separator: ", ") + "\n"
             if entry.profile != nil {
                 do {
                     _ = try await OnvifServices.shared.ptz(camera, action: "GetNodes") { _ in "<tptz:GetNodes/>" }
-                    out += "\n== PTZ: respondeu ao GetNodes\n"
+                    out += String(localized: "\n== PTZ: respondeu ao GetNodes\n")
                     let presets = OnvifPTZ.presetList(try await OnvifServices.shared.ptz(camera, action: "GetPresets") { OnvifPTZ.presets(profile: $0) })
                     out += "== PTZ: \(presets.count) presets\n" + presets.map { "  \($0.token) · \($0.name)" }.joined(separator: "\n") + "\n"
                 } catch {
@@ -81,18 +81,18 @@ final class OnvifInfoModel: ObservableObject {
             for url in [entry.events, entry.client.deviceURL].compactMap({ $0 }) {
                 do {
                     let reply = try await entry.client.call(url, body: "<tev:CreatePullPointSubscription><tev:InitialTerminationTime>PT60S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>")
-                    out += "\n== Alertas em \(url.path): assinatura criada (\(reply.first("SubscriptionReference")?.value("Address") ?? "sem endereço"))\n"
+                    out += String(localized: "\n== Alertas em \(url.path): assinatura criada (\(reply.first("SubscriptionReference")?.value("Address") ?? String(localized: "sem endereço")))\n")
                 } catch {
-                    out += "\n== Alertas em \(url.path): \(error.localizedDescription)\n"
+                    out += String(localized: "\n== Alertas em \(url.path): \(error.localizedDescription)\n")
                 }
             }
             if let data = await OnvifServices.shared.snapshot(camera) {
-                out += "\n== Foto: \(data.count / 1024) KB\n"
+                out += String(localized: "\n== Foto: \(data.count / 1024) KB\n")
             } else {
-                out += "\n== Foto: não veio\n"
+                out += String(localized: "\n== Foto: não veio\n")
             }
         } catch {
-            out += "\nFalhou: \(error.localizedDescription)\n"
+            out += String(localized: "\nFalhou: \(error.localizedDescription)\n")
         }
         return out
     }

@@ -72,7 +72,7 @@ struct CameraEditor: View {
                     Picker(selection: $form.camera.ptz) {
                         ForEach(PTZSupport.allCases, id: \.self) { Text($0.label).tag($0) }
                     } label: {
-                        FieldLabel("PTZ (motor)", detail: String(localized: "Mostra o botão PTZ no mosaico. No automático, segue o que a câmera informa."))
+                        FieldLabel(String(localized: "PTZ (motor)"), detail: String(localized: "Mostra o botão PTZ no mosaico. No automático, segue o que a câmera informa."))
                     }
                     Picker("Vídeo ao vivo", selection: $form.camera.liveSource) {
                         Text("Automático").tag(LiveSource.auto)
@@ -128,7 +128,7 @@ struct CameraEditor: View {
                     ForEach(RecordingSource.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: {
                     FieldLabel(String(localized: "Gravações vêm de"),
-                               detail: String(localized: "Sem cartão: Gravações e o ▶ dos alertas buscam o vídeo no NVR, no canal que mostra esta câmera. Com os dois, as Gravações começam pelo NVR e têm uma chave para trocar."))
+                               detail: String(localized: "Sem cartão: Gravações e Ver gravação, nos alertas, buscam o vídeo no NVR, no canal que mostra esta câmera. Com os dois, as Gravações começam pelo NVR e têm uma chave para trocar."))
                 }
                 if form.camera.recordingsFrom != .camera {
                     Picker(selection: $form.nvrChannel) {
@@ -168,7 +168,7 @@ struct CameraEditor: View {
             }
         } label: {
             FieldLabel(String(localized: "Canal do NVR"),
-                       detail: String(localized: "O canal do NVR que mostra esta câmera. As Gravações e o ▶ dos alertas buscam o vídeo nele, e os alertas repetidos são juntados."))
+                       detail: String(localized: "O canal do NVR que mostra esta câmera. As Gravações e Ver gravação, nos alertas, buscam o vídeo nele, e os alertas repetidos são juntados."))
         }
     }
 
@@ -218,7 +218,7 @@ struct CameraEditor: View {
             Picker(selection: $form.camera.ptz) {
                 ForEach(PTZSupport.allCases, id: \.self) { Text($0.label).tag($0) }
             } label: {
-                FieldLabel("PTZ (motor)", detail: String(localized: "No automático, aparece se a câmera aceitar o PTZ pelo ONVIF ou se estiver ligada a um canal do NVR (aí o PTZ vai pelo NVR)."))
+                FieldLabel(String(localized: "PTZ (motor)"), detail: String(localized: "No automático, aparece se a câmera aceitar o PTZ pelo ONVIF ou se estiver ligada a um canal do NVR (aí o PTZ vai pelo NVR)."))
             }
         }
         if !store.groups.isEmpty {

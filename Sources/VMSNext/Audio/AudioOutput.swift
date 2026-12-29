@@ -35,43 +35,78 @@ enum G711 {
 }
 
 /// Toca PCM 16 bits mono. Só uma câmera toca por vez (AudioFocus).
+/// Roda numa fila própria: quem chama (a fila da rede, a mesma que monta o vídeo) nunca espera pelo áudio do
+/// Mac, e o som atrasado é descartado para não acumular (o vídeo ao vivo não trava nem fica fora de sincronia).
 final class AudioOutput: @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
-    private let lock = NSLock()
+    private let queue = DispatchQueue(label: "vmsnext.audio.output", qos: .userInitiated)
+    // Acessados só na fila.
     private var format: AVAudioFormat?
     private var started = false
+    /// Amostras agendadas e ainda não tocadas.
+    private var pending = 0
+    private var configObserver: NSObjectProtocol?
+
+    /// Ao vivo: mais que isto na fila (em segundos) e o pedaço novo é descartado. nil = toca tudo (reprodução).
+    private let maxBacklog: Double?
+
+    init(maxBacklog: Double? = nil) {
+        self.maxBacklog = maxBacklog
+        // Troca de saída (fone, AirPods, monitor): o motor para sozinho; religa no próximo pedaço.
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in
+            self?.queue.async { self?.stopOnQueue() }
+        }
+    }
+
+    deinit {
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+    }
 
     func play(_ samples: [Int16], sampleRate: Double) {
         guard !samples.isEmpty else { return }
-        lock.lock()
-        defer { lock.unlock() }
+        queue.async { [self] in playOnQueue(samples, sampleRate: sampleRate) }
+    }
+
+    func stop() {
+        queue.async { [self] in stopOnQueue() }
+    }
+
+    private func playOnQueue(_ samples: [Int16], sampleRate: Double) {
         if format?.sampleRate != sampleRate {
-            stopLocked()
+            stopOnQueue()
             format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)
         }
         guard let format else { return }
         if !started {
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: format)
-            do { try engine.start() } catch { return }
+            do {
+                try engine.start()
+            } catch {
+                engine.detach(player)
+                return
+            }
             player.play()
             started = true
+            pending = 0
         }
+        if let maxBacklog, Double(pending) > sampleRate * maxBacklog { return }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let channel = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = AVAudioFrameCount(samples.count)
         for (index, sample) in samples.enumerated() { channel[index] = Float(sample) / 32768 }
-        player.scheduleBuffer(buffer)
+        let count = samples.count
+        pending += count
+        player.scheduleBuffer(buffer) { [weak self] in
+            self?.queue.async { self?.pending = max((self?.pending ?? 0) - count, 0) }
+        }
     }
 
-    func stop() {
-        lock.lock()
-        stopLocked()
-        lock.unlock()
-    }
-
-    private func stopLocked() {
+    private func stopOnQueue() {
+        pending = 0
         guard started else { return }
         player.stop()
         engine.stop()
@@ -89,23 +124,53 @@ final class AudioFocus: ObservableObject {
 
     /// Quantos botões de som estão na tela por fonte (as duas metades de um split usam o mesmo id).
     private var buttons: [UUID: Int] = [:]
+    /// Câmera de cada fonte ao vivo: o som acompanha a câmera quando a qualidade da imagem muda (HD ↔ SD).
+    private var cameras: [UUID: UUID] = [:]
+    /// Câmera cujo som estava ligado quando o vídeo dela saiu da tela (troca de qualidade): o vídeo novo só
+    /// mostra o botão quando o áudio dele chega, então o som espera um pouco por ele.
+    private var handoff: (camera: UUID, until: Date)?
 
-    func buttonAppeared(_ id: UUID) { buttons[id, default: 0] += 1 }
+    /// Um botão de som apareceu. Se o som está ligado em outro vídeo da mesma câmera (outra qualidade),
+    /// passa para este: o áudio vem sempre do vídeo que está na tela, nunca dos dois ao mesmo tempo.
+    func buttonAppeared(_ id: UUID, camera: UUID? = nil) {
+        buttons[id, default: 0] += 1
+        guard let camera else { return }
+        cameras[id] = camera
+        if let owner, owner != id, cameras[owner] == camera {
+            self.owner = id
+        } else if owner == nil, let handoff, handoff.camera == camera, handoff.until > Date() {
+            owner = id
+            self.handoff = nil
+        }
+    }
 
-    /// Só solta o som quando o último botão dessa fonte sai da tela.
+    /// Só solta o som quando o último botão dessa fonte sai da tela; se ainda há outro vídeo da mesma
+    /// câmera na tela (ex.: a miniatura depois de fechar a câmera expandida), o som passa para ele.
     func buttonDisappeared(_ id: UUID) {
         let count = max((buttons[id] ?? 1) - 1, 0)
         buttons[id] = count == 0 ? nil : count
-        if count == 0 { release(id) }
+        guard count == 0 else { return }
+        let camera = cameras.removeValue(forKey: id)
+        guard owner == id else { return }
+        if let camera, let next = cameras.first(where: { $0.value == camera && buttons[$0.key] != nil })?.key {
+            owner = next
+        } else {
+            owner = nil
+            if let camera { handoff = (camera, Date().addingTimeInterval(10)) }
+        }
     }
 
-    func take(_ id: UUID) { owner = id }
+    func take(_ id: UUID) {
+        owner = id
+        handoff = nil
+    }
 
     func release(_ id: UUID) {
         if owner == id { owner = nil }
     }
 
     func toggle(_ id: UUID) {
+        handoff = nil
         owner = owner == id ? nil : id
     }
 }

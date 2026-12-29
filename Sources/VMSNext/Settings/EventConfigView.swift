@@ -224,7 +224,7 @@ struct FaceFields {
 }
 
 @MainActor
-final class EventConfigModel: ObservableObject {
+final class EventConfigModel: SettingsDraft {
     struct Entry: Identifiable {
         let definition: EventScreen.Definition
         let name: String
@@ -268,6 +268,69 @@ final class EventConfigModel: ObservableObject {
     @Published private(set) var connected: Set<Int>?
     private var edited: Set<Int> = []
     private var allTemplate: Entry?
+
+    private var tracker = ChangeTracker()
+    /// Chave do ajuste mostrado em "Todos os canais" (as outras são os nomes das configurações).
+    private static let allKey = "all"
+
+    /// O que o Salvar grava agora, por configuração.
+    var values: [String: AnyHashable] {
+        guard let current = entries.first else { return [:] }
+        var result: [String: AnyHashable] = [:]
+        if !allChannels {
+            for entry in entries { result[entry.name] = Self.written(entry) }
+        } else if let selectedChannel {
+            result[current.name] = Self.written(current)
+            for channel in edited where channel != selectedChannel {
+                if let entry = perChannel[channel] { result[entry.name] = Self.written(entry) }
+            }
+        } else {
+            // "Todos" copia o ajuste mostrado por cima de cada canal: só ele conta.
+            result[Self.allKey] = Self.written(current)
+        }
+        return result
+    }
+
+    private static func written(_ entry: Entry) -> AnyHashable {
+        AnyHashable(merge(entry, into: entry.raw) as AnyObject as? NSObject)
+    }
+
+    /// Ponto de partida logo depois da leitura: cada canal e o ajuste mostrado.
+    private func markRead() {
+        guard allChannels else { return tracker.mark(values) }
+        var read = values
+        for entry in perChannel.values { read[entry.name] = Self.written(entry) }
+        tracker.mark(read)
+    }
+
+    var configNames: Set<String> {
+        Set(entries.map(\.name) + (allChannels ? perChannel.values.map(\.name) : []))
+    }
+    var settingsChannel: Int { allChannels ? 0 : camera.channel }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    private var copiesToAll: Bool { allChannels && selectedChannel == nil && !entries.isEmpty }
+    var canSave: Bool { copiesToAll || (!entries.isEmpty && hasChanges) }
+    var blockReason: String? { validationError }
+    var saveHint: String? {
+        copiesToAll && !hasChanges ? String(localized: "Salvar copia este ajuste para todos os canais") : nil
+    }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        guard let definition = screen.definitions.first else { return }
+        func read(_ channel: Int) -> Entry? {
+            let config: [String: Any] = ["Enable": 1, "Level": 3, "EventHandler": ["RecordEnable": true, "RecordMask": "0x00000001"] as [String: Any]]
+            return Self.entry(definition, name: "Teste.[\(channel)]", raw: config, channelCount: allChannels ? 3 : 1)
+        }
+        if allChannels {
+            channelCount = 3
+            for channel in 0 ..< 3 { perChannel[channel] = read(channel) }
+            allTemplate = perChannel[0]
+        }
+        entries = read(0).map { [$0] } ?? []
+        markRead()
+    }
 
     init(camera: Camera, screen: EventScreen, allChannels: Bool = false) {
         self.camera = camera
@@ -338,12 +401,14 @@ final class EventConfigModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             profile = await DeviceCapabilities.profile(for: camera)
             if allChannels {
                 try await loadAllChannels(client)
+                markRead()
                 return
             }
             var result: [Entry] = []
@@ -364,16 +429,18 @@ final class EventConfigModel: ObservableObject {
             if entries.isEmpty, screen != .manualAlarm {
                 error = String(localized: "Este equipamento não informou essas configurações. Use \"Diagnóstico…\" e me envie o resultado.")
             }
+            markRead()
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    func save() async {
         if let validationError {
             error = validationError
             return
         }
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -390,6 +457,7 @@ final class EventConfigModel: ObservableObject {
                 try await client.setConfig(entry.name, updated)
                 entries[index].raw = updated
             }
+            tracker.mark(sent)
             notice = String(localized: "Configuração aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -427,6 +495,17 @@ final class EventConfigModel: ObservableObject {
         }
     }
 
+    /// O ajuste mostrado, aplicado sobre a configuração de outro canal.
+    static func copy(_ shown: Entry, to original: Entry) -> Entry {
+        var copy = Entry(definition: shown.definition, name: original.name, raw: original.raw,
+                         enabled: shown.enabled, supported: original.supported, level: shown.level,
+                         lowerLimit: shown.lowerLimit, loiter: shown.loiter,
+                         hasHandler: shown.hasHandler, handler: shown.handler)
+        // Os campos do rosto só vão para o canal que os tem.
+        copy.face = original.face == nil ? nil : shown.face
+        return copy
+    }
+
     /// "Todos os canais" copia a configuração mostrada para cada canal; um canal específico grava só os alterados.
     private func applyAllChannels(_ client: DVRIPClient) async throws {
         guard let current = entries.first else { return }
@@ -436,17 +515,7 @@ final class EventConfigModel: ObservableObject {
             edited.insert(channel)
             targets = edited.compactMap { ch in perChannel[ch].map { (ch, $0) } }
         } else {
-            targets = availableChannels.compactMap { ch in
-                perChannel[ch].map { original in
-                    var copy = current
-                    copy.raw = original.raw
-                    copy.supported = original.supported
-                    return (ch, Entry(definition: copy.definition, name: original.name, raw: original.raw,
-                                      enabled: copy.enabled, supported: original.supported, level: copy.level,
-                                      lowerLimit: copy.lowerLimit, loiter: copy.loiter,
-                                      hasHandler: copy.hasHandler, handler: copy.handler))
-                }
-            }
+            targets = availableChannels.compactMap { ch in perChannel[ch].map { (ch, Self.copy(current, to: $0)) } }
         }
         for (channel, entry) in targets {
             let updated = Self.merge(entry, into: entry.raw)
@@ -455,6 +524,11 @@ final class EventConfigModel: ObservableObject {
             saved.raw = updated
             perChannel[channel] = saved
         }
+        // O que foi gravado em cada canal (e, em "Todos", o ajuste mostrado) vira o novo ponto de partida.
+        var done: [String: AnyHashable] = [:]
+        for (_, entry) in targets { done[entry.name] = Self.written(entry) }
+        if selectedChannel == nil { done[Self.allKey] = Self.written(current) }
+        tracker.mark(done)
         edited = []
         notice = selectedChannel == nil ? String(localized: "Aplicado em todos os canais.") : String(localized: "Configuração aplicada.")
     }
@@ -494,7 +568,7 @@ final class EventConfigModel: ObservableObject {
 
     // MARK: - Conversão
 
-    private static func entry(_ definition: EventScreen.Definition, name: String, raw: Any, channelCount: Int) -> Entry? {
+    static func entry(_ definition: EventScreen.Definition, name: String, raw: Any, channelCount: Int) -> Entry? {
         guard let config = ConfigValue.object(in: raw) else { return nil }
         let handler = config["EventHandler"] as? [String: Any]
         var entry = Entry(
@@ -512,7 +586,7 @@ final class EventConfigModel: ObservableObject {
         return entry
     }
 
-    private static func merge(_ entry: Entry, into raw: Any) -> Any {
+    static func merge(_ entry: Entry, into raw: Any) -> Any {
         guard var config = ConfigValue.object(in: raw) else { return raw }
         if entry.supported { config["Enable"] = entry.enabled }
         if let loiter = entry.loiter { ConfigValue.set(&config, "LoiterLatch", loiter) }
@@ -579,7 +653,7 @@ struct EventConfigView: View {
                             compactSection($entry)
                         }
                     }
-                    if let message = model.error ?? model.validationError {
+                    if let message = model.error {
                         Section {
                             Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                         }
@@ -589,15 +663,9 @@ struct EventConfigView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: model.entries.isEmpty || model.validationError != nil,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 
     // MARK: - Alarme manual
@@ -625,7 +693,7 @@ struct EventConfigView: View {
                 } label: {
                     Label("Disparar alarme", systemImage: "bell.and.waves.left.and.right.fill")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.appProminent)
                 .tint(Theme.warning)
                 Button {
                     Task { await model.setNetAlarm(false) }
@@ -642,10 +710,8 @@ struct EventConfigView: View {
             }
             .disabled(model.triggering)
         } header: {
-            Text("Disparar agora")
-        } footer: {
-            Text("Use para testar a voz de alarme, a sirene ou a luz. As ações e o tempo do alarme ficam nas seções abaixo; aplique antes de disparar.")
-                .foregroundStyle(.secondary)
+            SectionTitle("Disparar agora",
+                         info: String(localized: "Use para testar a voz de alarme, a sirene ou a luz. As ações e o tempo do alarme ficam nas seções abaixo; salve antes de disparar."))
         }
     }
 
@@ -656,9 +722,9 @@ struct EventConfigView: View {
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 FieldLabel(String(localized: "Canal"), original: "Canal / ChannelNo",
-                           detail: String(localized: "Em \"Todos\", o que você ajustar aqui vale para todos os canais ao aplicar."))
+                           detail: String(localized: "Em \"Todos\", o que você ajustar aqui vale para todos os canais ao salvar."))
                 HStack(spacing: 6) {
-                    channelButton(title: String(localized: "Todos"), channel: nil, color: Theme.accent)
+                    channelButton(title: String(localized: "Todos"), channel: nil, color: Theme.accentFill)
                     ForEach(0 ..< model.channelCount, id: \.self) { channel in
                         let status = channelStatus(channel)
                         channelButton(title: "\(channel + 1)", channel: channel, color: status.color)
@@ -715,7 +781,7 @@ struct EventConfigView: View {
 
     private func channelName(_ channel: Int) -> String {
         let camera = store.cameras.first { $0.host == model.camera.host && $0.channel == channel + 1 && $0.group == model.camera.group }
-        return camera.map { "Canal \(channel + 1) · \($0.name)" } ?? "Canal \(channel + 1)"
+        return camera.map { String(localized: "Canal \(channel + 1) · \($0.name)") } ?? String(localized: "Canal \(channel + 1)")
     }
 
     @ViewBuilder
@@ -735,7 +801,7 @@ struct EventConfigView: View {
                                         else { entry.wrappedValue.handler.masks[index].channels.remove(channel) }
                                     }
                                 ))
-                                .toggleStyle(.button)
+                                .toggleStyle(.app)
                                 .controlSize(.small)
                             }
                             Button("Todos") {
@@ -773,7 +839,7 @@ struct EventConfigView: View {
                     && SmartAlertModel.isShown(entry.wrappedValue.handler.delays[$0].spec, profile: model.profile)
             }
             if !actions.isEmpty || !delays.isEmpty {
-                Section("Ao detectar · \(group.rawValue.lowercased())") {
+                Section("Ao detectar · \(group.title.lowercased())") {
                     actionToggles(entry, indices: actions)
                     delaySteppers(entry, indices: delays)
                     if group == .external, entry.wrappedValue.handler.ptzLink != nil,
@@ -790,9 +856,8 @@ struct EventConfigView: View {
             Section {
                 ScheduleGrid(slots: entry.handler.period, rows: ScheduleRow.period)
             } header: {
-                Text("Horários em que o alarme fica ativo (Período)")
-            } footer: {
-                Text("Fora dos horários marcados, o alarme não dispara.").foregroundStyle(.secondary)
+                SectionTitle("Horários em que o alarme fica ativo", original: "Período",
+                             info: String(localized: "Fora dos horários marcados, o alarme não dispara."))
             }
             .disabled(off)
         }
@@ -878,7 +943,7 @@ struct EventConfigView: View {
             if face.area != nil {
                 HStack {
                     FieldLabel(String(localized: "Área de detecção"), original: "FaceDetectArea",
-                               detail: areaText(face.rect))
+                               detail: areaText(face.rect), pinned: true)
                     Spacer()
                     Button("Desenhar…") {
                         let rect = face.rect
@@ -893,19 +958,18 @@ struct EventConfigView: View {
             }
         } header: {
             Text("Rosto")
-        } footer: {
-            Text("Os ajustes valem depois de Aplicar.").foregroundStyle(.secondary)
         }
         .sheet(item: $model.faceDraft) { draft in
             RuleEditorView(draft: draft, camera: model.camera) { saved in
                 entry.wrappedValue.face?.setRect(saved.bounds)
                 return nil
             }
+            .sheetControls()
         }
     }
 
     /// Faixa, passo e textos de cada número do Detect.FaceDetection.
-    private static let numberSpecs: [String: (title: String, detail: String, range: ClosedRange<Int>, step: Int, unit: String)] = [
+    static let numberSpecs: [String: (title: String, detail: String, range: ClosedRange<Int>, step: Int, unit: String)] = [
         "MatchRate": (String(localized: "Semelhança para reconhecer"),
                       String(localized: "Quanto um rosto precisa parecer com um rosto cadastrado no NVR para contar como a mesma pessoa. Mais alto = menos enganos, mas pode não reconhecer."),
                       0 ... 100, 5, "%"),
@@ -958,8 +1022,9 @@ struct EventConfigView: View {
     private func enableToggle(_ entry: Binding<EventConfigModel.Entry>) -> some View {
         let definition = entry.wrappedValue.definition
         Toggle(isOn: entry.enabled) {
-            FieldLabel("Ativar", original: definition.original,
-                       detail: entry.wrappedValue.supported ? definition.detail : String(localized: "Este canal não tem essa função (a câmera não oferece)."))
+            FieldLabel(String(localized: "Ativar"), original: definition.original,
+                       detail: entry.wrappedValue.supported ? definition.detail : String(localized: "Este canal não tem essa função (a câmera não oferece)."),
+                       pinned: !entry.wrappedValue.supported)
         }
         .disabled(!entry.wrappedValue.supported)
         if let loiter = entry.wrappedValue.loiter {
@@ -978,7 +1043,7 @@ struct EventConfigView: View {
                     Text(SmartAlertModel.levelNames[$0] ?? String(localized: "Nível \($0)")).tag($0)
                 }
             } label: {
-                FieldLabel("Sensibilidade", detail: String(localized: "Mais alta dispara com bloqueios menores, mas pode dar alarme falso à noite."))
+                FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta dispara com bloqueios menores, mas pode dar alarme falso à noite."))
             }
         }
     }

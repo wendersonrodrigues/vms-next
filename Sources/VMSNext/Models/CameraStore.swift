@@ -77,16 +77,14 @@ final class CameraStore: ObservableObject {
         }
     }
 
-    /// Reordena câmeras avulsas e NVRs (os canais de cada NVR vão juntos).
-    func moveTopLevel(from source: IndexSet, to destination: Int) {
-        var items = topLevel
-        items.move(fromOffsets: source, toOffset: destination)
-        cameras = items.flatMap { item -> [Camera] in
-            switch item {
-            case let .camera(id): return cameras.filter { $0.id == id }
-            case let .group(name): return cameras.filter { $0.group == name }
-            }
-        }
+    /// Reordena só as câmeras avulsas.
+    func moveStandalone(from source: IndexSet, to destination: Int) {
+        cameras = CameraOrder.movingStandalone(cameras, from: source, to: destination)
+    }
+
+    /// Reordena só os NVRs (os canais vão juntos).
+    func moveGroups(from source: IndexSet, to destination: Int) {
+        cameras = CameraOrder.movingGroups(cameras, from: source, to: destination)
     }
 
     /// Reordena os canais dentro de um NVR.

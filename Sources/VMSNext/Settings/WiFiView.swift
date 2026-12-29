@@ -31,7 +31,7 @@ struct WiFiNetwork: Identifiable, Hashable {
 /// a conexão com a câmera é pelo próprio Wi-Fi e, depois de trocar, procura a câmera na rede pelo número de
 /// série para achar o IP novo.
 @MainActor
-final class WiFiModel: ObservableObject {
+final class WiFiModel: SettingsDraft {
     enum Phase: Equatable {
         case idle
         case scanning
@@ -97,8 +97,12 @@ final class WiFiModel: ObservableObject {
         return nil
     }
 
+    var configNames: Set<String> { ["NetWork.Wifi", "NetWork.NetDHCP"] }
+    var busy: Bool { loading || applying }
+    var blockReason: String? { applyProblem }
+
     /// Grava o Wi-Fi ligado/desligado (NetWork.Wifi) e o DHCP dele (NetWork.NetDHCP), lendo e devolvendo.
-    func apply() async {
+    func save() async {
         guard hasChanges, applyProblem == nil else { return }
         applying = true
         notice = nil
@@ -112,7 +116,7 @@ final class WiFiModel: ObservableObject {
                 try await client.setConfig("NetWork.Wifi", updated)
                 self.raw = updated
                 enabled = wantEnabled
-                AppLog.shared.add(.config, wantEnabled ? "Wi-Fi ligado" : "Wi-Fi desligado", device: camera.displayName)
+                AppLog.shared.add(.config, wantEnabled ? String(localized: "Wi-Fi ligado") : String(localized: "Wi-Fi desligado"), device: camera.displayName)
             }
             if let dhcp, wantDHCP != dhcp, var list = dhcpRaw, let index = dhcpEntry, var entry = list[index] as? [String: Any] {
                 entry["Enable"] = entry["Enable"] is Bool ? wantDHCP as Any : (wantDHCP ? 1 : 0) as Any
@@ -215,7 +219,8 @@ final class WiFiModel: ObservableObject {
     }
 
     /// Grava a rede nova (lendo, alterando e devolvendo NetWork.Wifi) e procura a câmera na rede depois.
-    func switchNetwork() async {
+    /// `written`: chamado assim que a troca foi pedida, antes de procurar a câmera.
+    func switchNetwork(written: () -> Void = {}) async {
         guard let chosen, canSwitch, let raw, var config = ConfigValue.object(in: raw) else {
             if self.raw == nil { phase = .failed(String(localized: "Sem a configuração de Wi-Fi da câmera, não dá para trocar de rede.")) }
             return
@@ -230,8 +235,9 @@ final class WiFiModel: ObservableObject {
         if chosen.channel > 0 { config["Channel"] = chosen.channel }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
+            defer { written() }
             try await client.setConfig("NetWork.Wifi", ConfigValue.replacingObject(in: raw, with: config))
-            AppLog.shared.add(.config, "Wi-Fi trocado para \(chosen.ssid)", device: camera.displayName)
+            AppLog.shared.add(.config, String(localized: "Wi-Fi trocado para \(chosen.ssid)"), device: camera.displayName)
         } catch {
             // Conectado pelo Wi-Fi, a câmera pode cortar a conexão antes de responder: segue para a busca.
             if !connectedOverWiFi {
@@ -276,6 +282,7 @@ final class WiFiModel: ObservableObject {
 struct WiFiView: View {
     @StateObject private var model: WiFiModel
     @EnvironmentObject private var store: CameraStore
+    @EnvironmentObject private var unsaved: UnsavedChanges
 
     init(camera: Camera) {
         _model = StateObject(wrappedValue: WiFiModel(camera: camera))
@@ -298,16 +305,9 @@ struct WiFiView: View {
                 .formStyle(.grouped)
             }
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.applying,
-                           applyDisabled: !model.hasChanges || model.applyProblem != nil,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 
     private var currentSection: some View {
@@ -324,9 +324,7 @@ struct WiFiView: View {
                     }
                     .disabled(!model.wantEnabled)
                 }
-                if let problem = model.applyProblem {
-                    Text(problem).font(.caption).foregroundStyle(Theme.warning)
-                } else if model.onRecorderNetwork, !model.wantEnabled, model.enabled {
+                if model.applyProblem == nil, model.onRecorderNetwork, !model.wantEnabled, model.enabled {
                     Text("Se o NVR recebe esta câmera pela rede Wi-Fi dele, ele para de gravá-la com o Wi-Fi desligado. Pelo cabo, nada muda.")
                         .font(.caption).foregroundStyle(Theme.warning)
                 }
@@ -392,9 +390,8 @@ struct WiFiView: View {
                 .accessibilityLabel("\(network.ssid), \(network.isOpen ? String(localized: "aberta") : String(localized: "com senha"))")
             }
         } header: {
-            Text("Redes que a câmera enxerga")
-        } footer: {
-            Text("A lista vem da própria câmera: são as redes que chegam até onde ela está.").foregroundStyle(.secondary)
+            SectionTitle("Redes que a câmera enxerga",
+                         info: String(localized: "A lista vem da própria câmera: são as redes que chegam até onde ela está."))
         }
     }
 
@@ -437,11 +434,15 @@ struct WiFiView: View {
                 Button("Cancelar") { model.chosen = nil }
                 Spacer()
                 Button {
-                    Task { await model.switchNetwork() }
+                    Task {
+                        await model.switchNetwork {
+                            unsaved.changed(endpoint: DeviceMonitor.endpoint(of: model.camera), configs: ["NetWork.Wifi"])
+                        }
+                    }
                 } label: {
                     Text(String(localized: "Conectar a câmera em \"\(network.ssid)\""))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.appProminent)
                 .disabled(!model.canSwitch)
             }
         } header: {

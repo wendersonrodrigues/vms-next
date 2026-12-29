@@ -174,7 +174,7 @@ struct CompactColumnView: View {
                 .frame(minWidth: model.expanded != nil ? nil : 200, maxHeight: .infinity)
         }
         .frame(minHeight: 160)
-        .background(Color(white: 0.06))
+        .background(Theme.stageGap)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .background(CompactWindowAccessor(model: model, alwaysOnTop: settings.alwaysOnTop))
@@ -369,7 +369,7 @@ struct CompactWindowAccessor: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.styleMask.insert(.fullSizeContentView)
-            window.backgroundColor = NSColor(white: 0.06, alpha: 1)
+            window.backgroundColor = NSColor(Theme.stageGap)
             // A posição é nossa: sem restauração do sistema brigando com ela.
             window.isRestorable = false
             applyLevel()

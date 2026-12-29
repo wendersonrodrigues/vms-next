@@ -13,13 +13,13 @@ struct RotationEditor: View {
     }
 
     private var templates: [(id: String, name: String)] {
-        [(ViewTemplate.autoID, "Auto")] + layouts.all.map { ($0.id, ContentView.templateTitle($0)) }
+        [(ViewTemplate.autoID, "Auto")] + layouts.all.map { ($0.id, $0.title) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Rodízio de telas").font(.title2.weight(.semibold))
-            Text("O mosaico passa sozinho por estas telas, uma de cada vez, como o \"Tour\" do VMS antigo. Em cada tela vale a posição das câmeras que você arrumou naquele modelo.")
+            Text("O mosaico passa sozinho por estas telas, uma de cada vez. Em cada tela vale a posição das câmeras que você arrumou naquele modelo.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1,5 +1,67 @@
 # Novidades
 
+## 2.0.0 — 29/12/2026
+
+**Design totalmente novo.** Esta é a maior mudança visual e de uso desde a primeira versão do VMS Next: todas as telas foram redesenhadas, do Início às Configurações, nos temas claro e escuro. A navegação ficou mais simples, as imagens das câmeras ganharam espaço e os comandos aparecem onde você precisa deles.
+
+- **Menu lateral** em todas as telas, também no Início, com ícones de traço. O sino do alto saiu: a contagem de alertas novos fica em Eventos, no menu. Os seis atalhos grandes do Início também saíram.
+- **Lista de câmeras**: campo de busca (ignora acentos; Esc limpa), seções Câmeras e Gravadores, e o **+** ao lado da busca. **⌃⌘S** esconde e mostra a lista; a escolha vale ao trocar de tela.
+- **Configurações mais limpas**: as telas mostram só os ajustes; a explicação de cada um aparece ao passar o mouse no **ⓘ** ou ao clicar nele. Avisos de risco, como o que tira a câmera da rede, continuam escritos.
+- **Alto da janela**: recolher a lista, **voltar** (⌘[) e **avançar** (⌘]) entre as telas ficam sempre ao lado dos botões do macOS, com a lista aberta ou recolhida. O logo do app fica no pé do menu.
+- **Configurações ao lado de cada câmera**: com o mouse no nome da câmera ou do NVR, na lista, aparecem o botão de Configurações e o **⋯**. O botão saiu do pé do menu lateral; ⌘6 continua valendo. **Preferências** fica na engrenagem do canto direito.
+- **Botões só com o ícone** onde ele já diz tudo: Falar, Foto, PTZ, Arquivos e voltar ao mosaico. O nome aparece com o mouse em cima. No Ao vivo, som, Falar, Gravar, Foto e PTZ ficam juntos no centro.
+- **Seletores das Gravações** (NVR e Cartão, Principal e Extra, Vídeo e Foto) mostram o nome só na opção escolhida.
+- **Data mais curta** nas Gravações ("29 dez. 2026"). O formato se escolhe em Preferências, Aparência.
+- **Sobre o VMS Next** abre também com um clique no logo.
+- **Situação**: um ponto em cada câmera e canal, verde (conectada), vermelho (gravando no Mac) ou cinza (sem resposta ou ainda não verificada). Menu **⋯** ao passar o mouse, igual ao botão direito; remover pede confirmação. **Equipamentos**, no pé da lista, mostra quantos estão conectados.
+- **Verificação**: os equipamentos são checados ao abrir o app, quando a lista ou uma senha muda, e em Verificar de novo. Abrir o Início não consulta tudo de novo.
+- **Som**: acompanha a câmera ao trocar HD e SD e não trava mais o vídeo. A coluna (modo coluna) ganhou microfone. Se o vídeo SD não traz áudio, o botão de som não aparece nele.
+- **Gravações**: a duração de cada quadro vem do áudio, então imagem e som ficam juntos na reprodução e no MP4 baixado.
+- **Player das Gravações** novo: controles numa linha, barra de tempo com o buffer na própria imagem e **tela cheia** (F; Esc sai). A pausa e a busca na barra respondem na hora, mesmo num dia com centenas de vídeos.
+- **Quadro a quadro** nas Gravações: ao lado do play, um quadro para trás ou para a frente (teclas **,** e **.**). Um clique na imagem toca ou pausa.
+- **Pausado continua pausado** ao mexer na barra ou na agulha: a imagem do ponto aparece e o vídeo espera o play.
+- **Barra de tempo em vermelho**, com a bolinha no meio dela, e o botão de play em branco (escuro no tema claro).
+- **Linha do tempo** nova: anterior e próximo num par só, que segue o tipo tocando (ou a faixa clicada), horário digitado, zoom de 24 h a 15 min e miniatura do dia. As setas de cada tipo saíram.
+- **Câmeras divididas** nas Gravações: a câmera inteira mostra a imagem original, e dá para pôr as lentes lado a lado, empilhadas ou uma no canto, cada uma com o seu zoom. Uma lente escolhida na lista aparece sozinha.
+- **Ajuste de imagem** nas Gravações: brilho, contraste, nitidez e saturação só na tela, até Resetar. A foto e o vídeo baixado não mudam.
+- **Um trecho atrás do outro** nas Gravações: ao fim de um trecho, o próximo toca sozinho, com a mesma velocidade e o mesmo som. Num intervalo sem gravação, um aviso oferece continuar no trecho ou no dia seguinte.
+- **Painel Arquivos** ao lado do vídeo, com a capa de cada vídeo, filtro por tipo e a fila de downloads. Em **Expandir**, uma tabela para escolher vários e baixar de uma vez.
+- **Downloads em fila**, um por vez em cada equipamento. Um download que para no meio é avisado e não vira um MP4 cortado.
+- **Vídeos baixados tocam do Mac**, e o botão **Baixados** mostra só eles, mesmo com o equipamento desligado.
+- **O que já foi assistido não é buscado de novo**: fica guardado até a próxima abertura do app, no limite escolhido em Preferências (5 GB de início).
+- **Tag no segundo exato**: a tag marca também o ponto do vídeo, e a marca na linha do tempo toca dali.
+- **Prévia** ao passar o mouse na linha do tempo, na barra de tempo e nas miniaturas do painel Arquivos, só com o que já está no Mac.
+- **Fundo dos vídeos** em grafite, no lugar do preto puro: no mosaico, na tela única, nas Gravações, no Início e no modo coluna.
+- **Gerar miniaturas** nas Gravações: guarda no Mac o primeiro quadro de cada vídeo do dia, começando pelos alarmes e movimentos. Só quando você clica. Se você abrir um vídeo ou baixar do mesmo equipamento, ele espera e depois continua. **Medir miniaturas…**, no menu **⋯**, mostra quanto o equipamento demora para entregar o primeiro quadro.
+- **Ao vivo com mais espaço para as imagens**: a barra de baixo saiu. Modelos de tela, páginas, rodízio e modo coluna ficam no alto da janela; quando ela está estreita, os modelos viram um menu.
+- **Quadros do mosaico**: o nome da câmera e os botões (PTZ, som, foto, gravar no Mac e abrir) aparecem sobre a imagem ao passar o mouse. Sem imagem, o nome fica visível. Num quadro pequeno, os que não cabem continuam no botão direito.
+- **Tela única** do Ao vivo com a mesma barra das Gravações, com atalhos para as gravações e as configurações da câmera.
+- **Câmeras divididas** em tela única: a imagem original ou as lentes lado a lado, empilhadas ou uma no canto, cada uma com o seu zoom.
+- **Tela cheia no Ao vivo** (F), no mosaico ou numa câmera só. Esc sai; fora dela, Esc volta ao mosaico.
+- **Início**: cada câmera mostra uma miniatura atualizada a cada minuto, e os últimos alertas com foto ficam na mesma tela, com a situação dos equipamentos. As miniaturas ficam só na memória.
+- **Eventos**: painel do alerta ao lado da lista (embaixo, em janela estreita), filtro pela lista de câmeras, setas do teclado e alertas agrupados por período do dia.
+- Clicar numa notificação abre Eventos naquele alerta.
+- **Ajustes dos alertas** abrem numa janela própria.
+- **Limpar…** pede confirmação antes de apagar a lista de alertas.
+- **Registro** por câmera: segue a câmera escolhida em Eventos.
+- **Dispositivos em tabela**: nome, tipo, endereço IP, situação e **Grava em** (Cartão, NVR, Cartão e NVR, HD do NVR ou Sem cartão). Em janela estreita, tipo e local descem para baixo do nome, e os botões viram menu **⋯**. **Procurar na rede** e **Adicionar** ficam na barra da janela.
+- **Configurações**: categorias sempre ao lado, sem a grade de ícones, com **Buscar ajuste** no alto. **Aplicar** virou **Salvar**, que só acende com mudança (no NVR, com **Todos**, sempre). Em janela estreita (menos de 980 pontos), a lista de equipamentos se recolhe e o botão dela a traz de volta.
+- **Aviso ao sair sem salvar**: a mudança não se perde. Embaixo aparece "as mudanças não foram salvas", com **Salvar agora**, por 1 minuto; se o ajuste pede confirmação, ele também pede. Valor inválido: o aviso diz qual é e não oferece salvar.
+- **Imagem**: a prévia é a foto da própria câmera, com cores e espelhamento na hora. Sem foto, volta a ilustração de antes.
+- **Preferências por seções**: uma seção por vez, na lista ao lado.
+- Correção: o primeiro clique na lista Arquivos sempre toca o vídeo.
+- Correção: nos vídeos baixados, o relógio segue a hora escrita na imagem mesmo quando a câmera ficou alguns segundos sem gravar, e o som não se separa mais da imagem nesses trechos. Vale para o que for baixado daqui em diante; os antigos precisam ser baixados de novo.
+- Correção: um dia sem gravações mostra "Nenhuma gravação neste dia" em vez de dizer que o equipamento recusou a busca.
+- Correção: parar de falar, sair da câmera ou trocar de câmera enquanto a conversa ainda conecta cancela o pedido; o microfone do Mac não abre mais depois disso.
+- Correção: com o app em inglês, a coluna Nota do Registro do dispositivo não fica mais vazia.
+- Correção: com o app em inglês, **Formatar…** mandava ao disco um nome de tipo traduzido. Agora manda sempre o nome certo. Não foi testado no equipamento.
+- **Inglês completo**: o Registro do app e os últimos textos que ficavam em português.
+- **Contraste**: azul, laranja e verde um pouco ajustados para o texto pequeno ficar legível em todos os fundos.
+- Correção: em Disco e em Importar cópia, a mensagem do resultado sumia logo depois de aparecer.
+- Correção: ao vivo, a foto tirada com zoom sai só com a parte ampliada que aparece na tela, também nas câmeras divididas e no modo coluna. Antes saía a imagem inteira.
+- **VoiceOver** no modo coluna: com ele ligado, os botões da câmera aberta não somem mais.
+- Correção: no NVR, em Detecção de rosto com "Todos os canais", o tamanho e a área do rosto passam a ser gravados, como a tela já dizia. Achado lendo o código; não foi visto no equipamento.
+
 ## 1.7.0 — 29/11/2026
 
 - **Modo coluna**: as câmeras empilhadas numa coluna estreita encostada na lateral da tela, por cima dos outros apps, só com as imagens (vídeo leve, SD). O alfinete deixa a coluna na frente ou não; a engrenagem escolhe quais câmeras mostrar (todas, só as avulsas ou um NVR), encaixar todas na altura e nomes sempre visíveis. Abre pelo botão na barra de baixo do mosaico, em Mosaico › Modo coluna (⌥⌘K), pela barra de menus, ou estreitando a janela do app até aparecer o aviso; alargar a coluna volta ao app completo. Se o app for fechado no modo coluna, reabre nele.
@@ -39,7 +101,7 @@
 - **Detecção de rosto**: semelhança, nitidez, ângulos e tamanho do rosto no NVR, e a área desenhada sobre a imagem nas câmeras.
 - **Alarme manual**: botões Disparar e Parar e o que o equipamento faz quando o alarme dispara (no NVR; as câmeras avulsas não têm essa função).
 - **Wi-Fi completo**: procurar redes com o sinal de cada uma, trocar de rede com segurança (o app acha a câmera de novo pelo número de série), ligar e desligar o Wi-Fi e o DHCP dele.
-- **Rede no formato TCP/IP** do VMS antigo: interface em uso, DHCP, IP, máscara, gateway, DNS, portas TCP, HTTP e ONVIF, MAC, senha no ONVIF, download rápido e política de transmissão.
+- **Rede** completa: interface em uso, DHCP, IP, máscara, gateway, DNS, portas TCP, HTTP e ONVIF, MAC, senha no ONVIF, download rápido e política de transmissão.
 - **Serviços de rede**: e-mail de alarme e FTP (com botões de teste), DDNS e UPnP.
 - **Cartão**: opção de reiniciar a câmera quando o cartão falhar.
 - **Varredura completa** em Informações, para descobrir o que cada equipamento tem.
@@ -70,16 +132,16 @@
 Versão oficial. Junta tudo das betas 1, 2 e 3 e acrescenta:
 
 - **Mosaico novo**: barra embaixo de cada quadro com nome, câmera ligada (ícone novo), **PTZ** (só nas câmeras que têm), som e **expandir**; **zoom digital** em cada quadro.
-- **PTZ no pé da lista de câmeras**, para o mosaico e a tela única, uma câmera por vez, no arranjo simples do VMS antigo: setas, zoom/íris/foco, passo, preset e ronda escolhidos numa lista, e janela para editar a ronda. A barra de PTZ embaixo da tela única saiu.
+- **PTZ no pé da lista de câmeras**, para o mosaico e a tela única, uma câmera por vez, num arranjo simples: setas, zoom/íris/foco, passo, preset e ronda escolhidos numa lista, e janela para editar a ronda. A barra de PTZ embaixo da tela única saiu.
 - **PTZ (motor)** em Editar câmera: automático (pelas capacidades) ou escolhido à mão.
 - **Logo e ícone novos**, um só desenho para o modo claro e o escuro.
 - README com as novidades e os próximos passos.
 
-Resumo das betas: configurações conferidas no código do VMS antigo (REA + Hopper), fuso horário e servidor de horário, seletor de canal na Mídia, funções extras mantidas (texto extra, evitar rosto estourado, opções avançadas das detecções) e a interface revista pelas regras da Apple (cores e contraste, VoiceOver, atalhos de teclado, telas acessíveis e acabamento).
+Resumo das betas: configurações revistas uma a uma, fuso horário e servidor de horário, seletor de canal na Mídia, funções extras mantidas (texto extra, evitar rosto estourado, opções avançadas das detecções) e a interface revista pelas regras da Apple (cores e contraste, VoiceOver, atalhos de teclado, telas acessíveis e acabamento).
 
 ## 1.1.0 Beta 3 — 25/10/2026
 
-Versão de testes. Interface revista pelas regras da Apple para o macOS (relatório em `docs/REVISAO-INTERFACE-MACOS.md`).
+Versão de testes. Interface revista pelas regras da Apple para o macOS.
 
 - **Visual**: ícones do menu e HD/SD novos, no estilo dos Ajustes do macOS; cores que passam no contraste mínimo também no modo claro; destaque azul único (não muda com a cor escolhida no macOS); bordas e cores mais fortes com "Aumentar contraste"; margens e cantos padronizados.
 - **VoiceOver**: todos os botões com nome em português; PTZ em português e acionável; alertas, seleção, HD/SD e gravação anunciados; quadros de vídeo com estado e ações; agenda com resumo falado por dia; editor de regra e editor de modelo usáveis sem mouse.
@@ -88,26 +150,26 @@ Versão de testes. Interface revista pelas regras da Apple para o macOS (relató
 
 ## 1.1.0 Beta 2 — 25/10/2026
 
-Versão de testes. Traz de volta funções úteis que tinham sumido por não existirem no VMS antigo.
+Versão de testes. Traz de volta funções úteis que tinham sumido.
 
 - **Texto na imagem**: o texto extra (até 6 linhas, como endereço ou telefone) volta a aparecer em toda câmera que tenha essa configuração.
 - **Exposição**: "Evitar rosto estourado" aparece sempre que a câmera tiver o campo.
 - **Detecções**: grupo recolhido "Opções avançadas" com "Mostrar informação na imagem" e "Filtro de oscilação".
-- **Qualidade do vídeo e som**: o seletor de canal fica só nessa tela, como no VMS antigo.
+- **Qualidade do vídeo e som**: o seletor de canal fica só nessa tela.
 
 ## 1.1.0 Beta 1 — 25/10/2026
 
 Versão de testes: muita coisa nova, ainda com erros conhecidos. Fica em beta até tudo ser conferido nas câmeras.
 
-- **Configurações iguais ao VMS antigo**, conferidas no próprio código dele (REA + Hopper): cada tela mostra só o que a câmera tem, com os mesmos valores. Mapa completo em `docs/REA-MAPA-CONFIG.md`.
+- **Configurações revistas uma a uma**: cada tela mostra só o que a câmera tem, com os valores que ela aceita.
 - **Exposição**: ordem certa do modo manual, tempos do obturador de 0,1 a 80 ms (só no automático), novos "Modo corredor" e "Correção de distorção da lente".
-- **Imagem e visão noturna**: limiar dia/noite de 10 a 50, modo "Leitura de placas" e regras de luz dupla; luz branca com duração até 120 s e sensibilidade como no VMS antigo.
+- **Imagem e visão noturna**: limiar dia/noite de 10 a 50, modo "Leitura de placas" e regras de luz dupla; luz branca com duração até 120 s e ajuste de sensibilidade.
 - **Qualidade do vídeo e som**: seletor de canal (lente dupla, como Quintal/Corredor), perfil estático, taxa de bits em lista e codificação inteligente.
 - **Sistema e horário**: fuso horário editável (System.TimeZone) e escolha do servidor de horário (automático ou personalizado).
 - **Detecção e alarmes**: sensibilidade em 6 níveis, Ativação de PTZ, ações escondidas quando a câmera não tem, "Continuar gravando por" de 10 a 300 s.
 - **NVR**: Câmeras do NVR, Modo e Estado dos canais, procurar câmeras pelo NVR e editar o canal.
 - **Rede**: interface com fio ou Wi-Fi, MTU da nuvem e proteção ONVIF.
-- **Disco, Usuários e Manutenção** como no VMS antigo.
+- **Disco, Usuários e Manutenção** revistos.
 - Ao vivo: zoom digital flutuante, setas de PTZ à direita com inversão por câmera e reordenar as metades do split.
 
 ## 1.0.0 — 23/10/2026
@@ -119,6 +181,6 @@ Primeira versão pública.
 - **Gravações**: busca automática por câmera e dia, reprodução de ½× a 8× com som, zoom, foto e download em MP4.
 - **Eventos**: histórico guardado no Mac, notificações e sons por tipo, atalhos para o ao vivo e a gravação do momento, alertas repetidos juntados e registro do app e dos equipamentos.
 - **Dispositivos**: busca de câmeras e NVRs na rede, importar e exportar a lista.
-- **Config. câmeras**: todas as configurações do VMS antigo e mais (qualidade do vídeo, exposição, serviços de rede, PTZ por cabo), mostrando só o que cada equipamento suporta, com prévias ilustradas.
+- **Config. câmeras**: todas as configurações (qualidade do vídeo, exposição, serviços de rede, PTZ por cabo), mostrando só o que cada equipamento suporta, com prévias ilustradas.
 - **Preferências do app**: tema, pastas, gravação no Mac, captura automática, segundo plano na barra de menus.
 - Cofre de senhas criptografado, menus em português, Ajuda e licença MIT.

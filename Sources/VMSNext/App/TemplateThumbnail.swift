@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Miniatura de um modelo de tela, desenhada a partir dos próprios quadros do modelo (vale também para os
-/// modelos personalizados), no estilo do app: vidro azul-violeta com brilho quando selecionado.
+/// Miniatura chapada de um modelo de tela, desenhada a partir dos próprios quadros do modelo (vale também
+/// para os modelos personalizados). O fundo do escolhido é de quem a usa.
 struct TemplateThumbnail: View {
     /// nil = Auto.
     let template: ViewTemplate?
@@ -24,22 +24,21 @@ struct TemplateThumbnail: View {
                     }
                 } else {
                     cellShape
+                    // Letras vazadas: aparecem sobre qualquer fundo, nos dois temas.
                     Text("AUTO")
-                        .font(.system(size: size.height * 0.32, weight: .heavy))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 7, weight: .heavy))
+                        .fixedSize()
                         .frame(width: size.width, height: size.height)
+                        .blendMode(.destinationOut)
                 }
             }
+            .compositingGroup()
         }
-        .frame(width: 34, height: 22)
-        .padding(Space.xs)
-        .background(RoundedRectangle(cornerRadius: Radius.small).fill(selected ? Theme.accent.opacity(0.22) : Color.primary.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: Radius.small).stroke(selected ? Theme.accent.opacity(0.8) : Theme.stroke))
-        .shadow(color: selected ? Theme.accent.opacity(0.6) : .clear, radius: 6)
+        .frame(width: 24, height: 16)
     }
 
     private var cellShape: some View {
-        RoundedRectangle(cornerRadius: Radius.small)
-            .fill(selected ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Color.secondary.opacity(0.55)))
+        RoundedRectangle(cornerRadius: 1.5)
+            .fill(selected ? Theme.onSelection : Color.primary.opacity(0.55))
     }
 }

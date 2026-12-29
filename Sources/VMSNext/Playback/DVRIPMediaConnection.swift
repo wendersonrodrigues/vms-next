@@ -1,6 +1,61 @@
 import Foundation
 import Network
 
+/// Uma conexão que fecha no meio parece um fim: só a mensagem de fim, ou o vídeo quase no final, garante que veio tudo.
+enum StreamEnd {
+    static func isWhole(clean: Bool, lastKey: Date?, recordingEnd: Date) -> Bool {
+        clean || lastKey.map { recordingEnd.timeIntervalSince($0) <= 15 } == true
+    }
+}
+
+/// O equipamento às vezes começa a transmissão nova com o resto do vídeo anterior: o começo de um quadro-chave cujo
+/// cabeçalho promete um tamanho que engole os quadros certos. Joga fora tudo até o primeiro quadro-chave com hora
+/// desta gravação; dali em diante, passa sem tocar.
+struct StreamHead {
+    /// Depois disso desiste: datas estranhas não podem impedir de assistir.
+    private static let giveUp = 4 * 1_048_576
+    private static let header = 16
+
+    private let window: ClosedRange<Date>
+    /// Fim do que já veio, onde pode estar um cabeçalho partido.
+    private var pending: [UInt8] = []
+    private var dropped = 0
+    private var passing = false
+
+    init(_ recording: Recording) {
+        window = recording.begin.addingTimeInterval(-15) ... max(recording.end, recording.begin).addingTimeInterval(15)
+    }
+
+    /// O que sobra do pedaço; vazio enquanto procura.
+    mutating func filter(_ data: Data) -> Data {
+        guard !passing else { return data }
+        var bytes = pending
+        bytes.append(contentsOf: data)
+        // Byte a byte: o tamanho de um quadro errado não serve para pular.
+        var i = 0
+        while i + Self.header <= bytes.count {
+            if bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 1, bytes[i + 3] == 0xFC {
+                let packed = (0 ..< 4).reduce(UInt32(0)) { $0 | UInt32(bytes[i + 8 + $1]) << (8 * $1) }
+                if let time = XMMediaParser.decodeTime(packed), window.contains(time) {
+                    passing = true
+                    pending = []
+                    return Data(bytes[i...])
+                }
+            }
+            i += 1
+        }
+        let kept = bytes.suffix(Self.header - 1)
+        dropped += bytes.count - kept.count
+        if dropped >= Self.giveUp {
+            passing = true
+            pending = []
+            return Data(kept)
+        }
+        pending = Array(kept)
+        return Data()
+    }
+}
+
 /// Segunda conexão TCP que recebe vídeo: é "reivindicada" (Claim) com o SessionID da sessão principal,
 /// e o vídeo chega em mensagens de dados. Uma mensagem vazia marca o fim (reprodução).
 final class DVRIPMediaConnection: @unchecked Sendable {
@@ -33,6 +88,9 @@ final class DVRIPMediaConnection: @unchecked Sendable {
     private var paused = false
     private var receiving = false
     private var finished = false
+    private var aborted = false
+    /// Chegou a mensagem vazia de fim, e não só a conexão fechada. Lido em `onEnd`.
+    private(set) var endedCleanly = false
     private(set) var bytesReceived = 0
     private var session: UInt32 = 0
     private var sequence: UInt32 = 1
@@ -54,6 +112,7 @@ final class DVRIPMediaConnection: @unchecked Sendable {
         queue.sync { self.session = session }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async { [self] in
+                guard !aborted else { return continuation.resume(throwing: DVRIPError.closed) }
                 claimContinuation = continuation
                 let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? 34567, using: .tcp)
                 connection = conn
@@ -108,6 +167,20 @@ final class DVRIPMediaConnection: @unchecked Sendable {
         }
     }
 
+    /// Como `close()`, mas solta quem espera o Claim e roda `completion` na fila da conexão, depois do último dado.
+    func abort(_ completion: @escaping @Sendable () -> Void) {
+        queue.async { [self] in
+            aborted = true
+            finished = true
+            connection?.stateUpdateHandler = nil
+            connection?.cancel()
+            connection = nil
+            claimContinuation?.resume(throwing: DVRIPError.closed)
+            claimContinuation = nil
+            completion()
+        }
+    }
+
     private func receive() {
         guard !finished, !paused, let connection else { return }
         receiving = true
@@ -148,7 +221,10 @@ final class DVRIPMediaConnection: @unchecked Sendable {
                     fail(.device(ret))
                 }
             case kind.dataCode:
-                if length == 0 { return end() }
+                if length == 0 {
+                    endedCleanly = true
+                    return end()
+                }
                 bytesReceived += length
                 onData?(body)
             default:

@@ -29,7 +29,7 @@ struct NetworkView: View {
                         if model.hasDHCP {
                             Toggle(isOn: $model.dhcp) {
                                 FieldLabel(String(localized: "Habilitar DHCP"), original: "Habilitar DHCP",
-                                           detail: String(localized: "O roteador escolhe o endereço. Pode mudar sozinho, o que faz o app perder a câmera."))
+                                           detail: String(localized: "O roteador escolhe o endereço. Pode mudar sozinho, o que faz o app perder a câmera."), pinned: true)
                             }
                             .disabled(!editable)
                         }
@@ -45,12 +45,11 @@ struct NetworkView: View {
                                 .disabled(!editable)
                         }
                     } header: {
-                        Text("TCP/IP")
+                        SectionTitle("TCP/IP", info: model.connectedByWifi ? nil : String(localized: "Com DHCP o roteador escolhe o IP e ele pode mudar. Para câmeras de segurança, um IP fixo é mais confiável."))
                     } footer: {
-                        Text(model.connectedByWifi
-                            ? String(localized: "Estes endereços são do cabo de rede. Os do Wi-Fi ficam na tela Wi-Fi.")
-                            : String(localized: "Com DHCP o roteador escolhe o IP e ele pode mudar. Para câmeras de segurança, um IP fixo é mais confiável."))
-                            .foregroundStyle(.secondary)
+                        if model.connectedByWifi {
+                            Text("Estes endereços são do cabo de rede. Os do Wi-Fi ficam na tela Wi-Fi.").foregroundStyle(.secondary)
+                        }
                     }
 
                     Section("Portas") {
@@ -77,7 +76,7 @@ struct NetworkView: View {
                         if model.onvifProtect != nil {
                             Toggle(isOn: Binding(get: { model.onvifProtect ?? false }, set: { model.onvifProtect = $0 })) {
                                 FieldLabel(String(localized: "Exigir senha no ONVIF"), original: "OnvifProtect",
-                                           detail: String(localized: "Desligado, qualquer aparelho da rede consegue ver a câmera pelo ONVIF sem senha."))
+                                           detail: String(localized: "Desligado, qualquer aparelho da rede consegue ver a câmera pelo ONVIF sem senha."), pinned: true)
                             }
                         }
                         if model.highSpeedDownload != nil {
@@ -106,7 +105,7 @@ struct NetworkView: View {
                     }
                     .disabled(!editable)
 
-                    if let message = model.error ?? (editable ? model.validationError : nil) {
+                    if let message = model.error {
                         Section {
                             Label(message, systemImage: "exclamationmark.triangle.fill")
                                 .foregroundStyle(Theme.warning)
@@ -117,36 +116,12 @@ struct NetworkView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving,
-                           applyDisabled: !editable || model.validationError != nil,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: {
-                               if model.changesAddress {
-                                   model.confirmingAddressChange = true
-                               } else {
-                                   Task { await model.apply() }
-                               }
-                           })
+            SettingsFooter(model)
         }
         .task {
             let store = store
             model.onAddressChanged = { [weak store] old, new in store?.changeHost(from: old, to: new) }
             await model.load()
-        }
-        .confirmationDialog(
-            String(localized: "Mudar o endereço da câmera?"),
-            isPresented: $model.confirmingAddressChange
-        ) {
-            Button("Mudar endereço", role: .destructive) { Task { await model.apply() } }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text(model.dhcp
-                ? String(localized: "A câmera vai pedir um IP ao roteador e sair de \(model.camera.host). Você vai precisar descobrir o novo IP (no roteador ou no iCSee) para voltar a acessá-la.")
-                : String(localized: "A câmera vai passar a responder em \(model.ip). Se o endereço estiver fora da sua rede, ela só volta pelo iCSee ou por reset de fábrica."))
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
         }
     }
 

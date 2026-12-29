@@ -32,22 +32,43 @@ enum Theme {
     static let surface = dynamic(dark: hex(0x15171F), light: hex(0xFFFFFF))
     /// Cards dentro de cards, botões e o painel de PTZ.
     static let surfaceHigh = dynamic(dark: hex(0x1D202A), light: hex(0xF6F7FA))
+    /// Atrás dos vídeos: o grafite dos cards, no lugar do preto puro. Escuro também no tema claro, porque os textos
+    /// e botões por cima da imagem são brancos.
+    static let stageColor = hex(0x15171F)
+    static let stage = Color(nsColor: stageColor)
+    /// Entre os quadros do mosaico e da coluna.
+    static let stageGap = Color(nsColor: hex(0x0A0B10))
     /// Borda sutil dos cards (bem marcada com "Aumentar contraste").
     static let stroke = dynamic(dark: NSColor.white.withAlphaComponent(0.07), light: NSColor.black.withAlphaComponent(0.08),
                                 darkHighContrast: NSColor.white.withAlphaComponent(0.5),
                                 lightHighContrast: NSColor.black.withAlphaComponent(0.5))
     /// Destaque (botões, seleção, interruptores, links). É o único destaque do app: não usar `Color.accentColor`,
-    /// que segue a cor escolhida no macOS. Claro #3550D8 (5,8:1 no fundo claro); escuro #5B7CFF (4,9:1).
-    static let accent = dynamic(dark: hex(0x5B7CFF), light: hex(0x3550D8),
+    /// que segue a cor escolhida no macOS. Claro #3550D8 (5,8:1 no fundo claro); escuro #6886FF (4,7:1 nos botões).
+    static let accent = dynamic(dark: hex(0x6886FF), light: hex(0x3550D8),
                                 darkHighContrast: hex(0x8FA6FF), lightHighContrast: hex(0x2A40B0))
+    /// Só como fundo de texto ou ícone branco. No escuro é mais fechado que o `accent`: #4766EC (4,8:1).
+    static let accentFill = dynamic(dark: hex(0x4766EC), light: hex(0x3550D8),
+                                    darkHighContrast: hex(0x3F5EE0), lightHighContrast: hex(0x2A40B0))
+    /// Botões e seletores.
+    static let control = dynamic(dark: hex(0x22252E), light: hex(0xEEF0F5))
+    /// O escolhido (tela aberta, linha da lista, opção do seletor, botão ligado): fundo, borda e texto.
+    static let selection = dynamic(dark: hex(0x1D2A55), light: hex(0xDBE2FF))
+    static let selectionLine = dynamic(dark: hex(0x5B7CFF, 0.5), light: hex(0x3550D8, 0.4),
+                                       darkHighContrast: hex(0x8FA6FF), lightHighContrast: hex(0x2A40B0))
+    static let onSelection = dynamic(dark: hex(0xFFFFFF), light: hex(0x1B2C86))
+    /// Apagar e formatar, em texto.
+    static let danger = dynamic(dark: hex(0xFF6259), light: hex(0xC9302A),
+                                darkHighContrast: hex(0xFF8A83), lightHighContrast: hex(0xA02019))
     static let accentEnd = dynamic(dark: hex(0xA35BFF), light: hex(0x7A3FD6))
-    /// Avisos e erros em texto. O laranja do sistema dá só 2,2:1 no fundo claro; aqui #B25000 (5,2:1).
-    static let warning = dynamic(dark: hex(0xFF9F0A), light: hex(0xB25000),
+    /// O que já tocou na barra de tempo do vídeo; fica sobre a imagem, igual nos dois temas.
+    static let played = Color(nsColor: hex(0xFF263B))
+    /// Avisos e erros em texto. O laranja do sistema dá só 2,2:1 no fundo claro; aqui #AD4E00 (5,4:1).
+    static let warning = dynamic(dark: hex(0xFF9F0A), light: hex(0xAD4E00),
                                  darkHighContrast: hex(0xFFB340), lightHighContrast: hex(0x8F4000))
-    /// "Deu certo" em texto. O verde do sistema dá 2,2:1 no fundo claro; aqui #1E7B34 (5,3:1).
-    static let success = dynamic(dark: hex(0x30D158), light: hex(0x1E7B34),
+    /// "Deu certo" em texto. O verde do sistema dá 2,2:1 no fundo claro; aqui #1D7932 (5,5:1).
+    static let success = dynamic(dark: hex(0x30D158), light: hex(0x1D7932),
                                  darkHighContrast: hex(0x5BE37D), lightHighContrast: hex(0x155F27))
-    static let accentGradient = LinearGradient(colors: [accent, accentEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let accentGradient = LinearGradient(colors: [accentFill, accentEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
 
     /// Fundo de card: grafite com um leve brilho no alto, como nos painéis de referência.
     static var cardFill: some ShapeStyle {
@@ -67,7 +88,7 @@ enum Space {
     static let xxxl: CGFloat = 32
 }
 
-/// Arredondamentos do app: controles pequenos, botões e miniaturas, cards, e banner/coluna.
+/// Arredondamentos do app: controles pequenos, botões e miniaturas, cards e banner.
 enum Radius {
     static let small: CGFloat = 6
     static let control: CGFloat = 10
@@ -94,12 +115,13 @@ struct HoverButtonStyle: ButtonStyle {
     var radius: CGFloat = Radius.control
 
     func makeBody(configuration: Configuration) -> some View {
-        HoverBody(configuration: configuration, radius: radius)
+        HoverBody(label: configuration.label, pressed: configuration.isPressed, radius: radius)
     }
 }
 
-private struct HoverBody: View {
-    let configuration: ButtonStyleConfiguration
+private struct HoverBody<Label: View>: View {
+    let label: Label
+    let pressed: Bool
     let radius: CGFloat
     @StateObject private var hover = HoverFlag()
     @Environment(\.isEnabled) private var enabled
@@ -108,14 +130,14 @@ private struct HoverBody: View {
 
     var body: some View {
         let active = hover.on && enabled
-        configuration.label
+        label
             .background(RoundedRectangle(cornerRadius: radius).fill(Color.primary.opacity(active ? 0.08 : 0)))
             .brightness(active && !reduceMotion ? 0.06 : 0)
-            .scaleEffect(reduceMotion ? 1 : (configuration.isPressed ? 0.95 : (active ? 1.04 : 1)))
+            .scaleEffect(reduceMotion ? 1 : (pressed ? 0.95 : (active ? 1.04 : 1)))
             .shadow(color: active && !reduceMotion ? Theme.accent.opacity(0.35) : .clear, radius: 8)
             .opacity(enabled ? 1 : 0.4)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: active)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
             .onHover { hover.on = $0 }
             .contentShape(Rectangle())
     }
@@ -130,27 +152,71 @@ struct BarButton: View {
     let icon: String
     var title: String?
     var active = false
-    var tint: Color = Theme.accent
+    /// Cor cheia quando ligado; nil = o azul de "escolhido".
+    var tint: Color?
     let help: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
-            }
-            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.85))
-            .padding(.horizontal, title == nil ? Space.s : Space.m)
-            .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: Radius.control).fill(active ? AnyShapeStyle(tint) : AnyShapeStyle(Theme.surfaceHigh)))
-            .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Theme.stroke))
+            BarButtonLabel(icon: icon, title: title, active: active, tint: tint)
         }
-        .buttonStyle(.hover)
+        .buttonStyle(HoverButtonStyle(radius: ControlMetrics.radius))
         .help(help)
         // VoiceOver: o texto do botão ou, nos só de ícone, a dica; e se está ligado.
         .accessibilityLabel(title ?? help)
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Botão só de ícone das barras de baixo, para os que não são `BarButton` (som e Falar).
+struct BarIconStyle: ButtonStyle {
+    /// Cor do ícone; nil = a dos outros botões.
+    var tint: Color?
+    var fill: Color?
+
+    func makeBody(configuration: Configuration) -> some View {
+        HoverBody(label: configuration.label
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tint ?? Color.primary.opacity(0.85))
+                    .modifier(BarBox(padding: Space.s, fill: fill ?? Theme.control)),
+                  pressed: configuration.isPressed, radius: ControlMetrics.radius)
+    }
+}
+
+/// Moldura dos botões das barras de baixo.
+private struct BarBox: ViewModifier {
+    let padding: CGFloat
+    let fill: Color
+    var line = Theme.stroke
+
+    func body(content: Content) -> some View {
+        // Largura mínima: os só de ícone ficam do mesmo tamanho.
+        content
+            .frame(minWidth: 22)
+            .padding(.horizontal, padding)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: ControlMetrics.radius).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: ControlMetrics.radius).strokeBorder(line))
+    }
+}
+
+/// Desenho de um botão das barras de baixo (também nos menus delas).
+struct BarButtonLabel: View {
+    var icon: String?
+    var title: String?
+    var active = false
+    /// Cor cheia quando ligado; nil = o azul de "escolhido".
+    var tint: Color?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { Image(systemName: icon).font(.system(size: 17, weight: .semibold)) }
+            if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
+        }
+        .foregroundStyle(!active ? Color.primary.opacity(0.85) : tint == nil ? Theme.onSelection : .white)
+        .modifier(BarBox(padding: title == nil ? Space.s : Space.m, fill: active ? tint ?? Theme.selection : Theme.control,
+                         line: active && tint == nil ? Theme.selectionLine : Theme.stroke))
     }
 }
 
@@ -167,32 +233,6 @@ struct AppLogo: View {
             .interpolation(.high)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-    }
-}
-
-/// Ícone de "câmera ligada" (Resources/Icons/linked_camera.png, gerado no Magnific): símbolo de uma cor que segue
-/// a cor do texto ao lado, como os símbolos do sistema. Mostra o nome oficial junto das metades do split.
-struct LinkedCameraIcon: View {
-    var size: CGFloat = 12
-
-    private static let image: NSImage? = {
-        guard let url = Bundle.main.resourceURL?.appendingPathComponent("Icons/linked_camera.png"),
-              let image = NSImage(contentsOf: url) else { return nil }
-        image.isTemplate = true
-        return image
-    }()
-
-    var body: some View {
-        Group {
-            if let image = Self.image {
-                Image(nsImage: image).resizable().interpolation(.high).renderingMode(.template)
-            } else {
-                Image(systemName: "link").resizable()
-            }
-        }
-        .aspectRatio(contentMode: .fit)
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 }
 

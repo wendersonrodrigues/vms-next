@@ -1,4 +1,8 @@
 <p align="center">
+  <b>Português</b> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <img src="docs/images/logo.png" alt="Logo do VMS Next" width="140">
 </p>
 
@@ -20,7 +24,6 @@
 
 <p align="center">
   <a href="#telas">Telas</a> ·
-  <a href="#desempenho">Desempenho</a> ·
   <a href="#instalação">Instalação</a> ·
   <a href="#primeiros-passos">Primeiros passos</a> ·
   <a href="#funcionalidades">Funcionalidades</a> ·
@@ -31,27 +34,26 @@
 <p align="center">
   <img src="docs/images/inicio.jpg" alt="VMS Next: tela de Início no modo escuro" width="100%">
   <br>
-  <sub>A tela de Início: temperatura, alertas de hoje, equipamentos conectados, discos e a conexão de cada câmera.</sub>
+  <sub>A tela de Início: temperatura, as câmeras com a miniatura atual, os últimos alertas com foto, a situação dos equipamentos e os discos.</sub>
 </p>
 
 > [!NOTE]
-> **Substitui o VMS para Mac da Xiongmai**, que é um app para Intel e depende do Rosetta. O VMS Next roda em arm64,
-> decodifica o vídeo pelo hardware do chip M e conversa direto com as câmeras pela rede local, sem nuvem e sem o SDK
-> da fabricante. Cobre as funções do VMS antigo e acrescenta outras.
+> **Um app feito do zero para o Mac.** O VMS Next roda em arm64, decodifica o vídeo pelo hardware do chip M e conversa
+> direto com as câmeras pela rede local, sem nuvem e sem o SDK da fabricante.
 
 <table>
   <tr>
     <td width="25%" valign="top">
       <h3>🖥️ Nativo e leve</h3>
-      Swift e SwiftUI, vídeo H.264 e H.265 decodificado pelo chip da Apple. Cerca de 13 vezes menos memória que o VMS antigo.
+      Swift e SwiftUI, vídeo H.264 e H.265 decodificado pelo chip da Apple. Leve até com várias câmeras na tela.
     </td>
     <td width="25%" valign="top">
       <h3>🔒 Tudo na sua rede</h3>
       Fala direto com as câmeras e os NVRs. Senhas num cofre criptografado e a IA que analisa os alertas rodam só neste Mac. Nada vai para a nuvem.
     </td>
     <td width="25%" valign="top">
-      <h3>🎛️ Igual ao VMS antigo</h3>
-      Cada tela de configuração foi conferida no código do VMS antigo: as mesmas opções e os mesmos valores, só o que a câmera tem.
+      <h3>🎛️ Configurações completas</h3>
+      Imagem, gravação, alarmes, rede e mais, com busca e uma explicação em cada ajuste. Só aparece o que a câmera tem.
     </td>
     <td width="25%" valign="top">
       <h3>♿ Feito para o macOS</h3>
@@ -66,15 +68,15 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/ao-vivo-mosaico.jpg" alt="Câmeras ao vivo no mosaico">
-      <p align="center"><sub>Mosaico com split virtual, PTZ na lateral e zoom em cada quadro.</sub></p>
+      <p align="center"><sub>Mosaico com a lista de câmeras ao lado e os modelos de tela no alto.</sub></p>
       <h3>Ao vivo, do seu jeito</h3>
       <p>Modelos de tela prontos ou personalizados, arrastar câmeras para os quadros e rodízio de telas. Câmeras de
-      lente dupla viram dois quadros com um só vídeo. Cada quadro tem nome, <b>PTZ</b>, som e expandir; o controle de
+      lente dupla viram dois quadros com um só vídeo. Passe o mouse num quadro para ver o nome, <b>PTZ</b>, som, foto e gravar; o controle de
       PTZ fica no pé da lista, com presets e ronda.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/gravacoes.jpg" alt="Gravações com linha do tempo">
-      <p align="center"><sub>Linha do tempo do dia, com uma faixa para cada tipo de gravação.</sub></p>
+      <p align="center"><sub>Linha do tempo do dia, com uma faixa para cada tipo de gravação e o painel Arquivos ao lado.</sub></p>
       <h3>Gravações na linha do tempo</h3>
       <p>O dia inteiro numa régua de 0 h a 24 h: <b>movimento</b>, <b>alarme</b>, <b>manual</b> e <b>contínua</b>, cada
       um na sua cor. Clique num ponto para assistir dali, use as setas para ir ao trecho anterior ou ao próximo de um
@@ -84,7 +86,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/configuracoes.jpg" alt="Configurações da câmera">
-      <p align="center"><sub>Menu de configurações de uma câmera, agrupado por assunto.</sub></p>
+      <p align="center"><sub>Categorias sempre ao lado, com Buscar ajuste no alto.</sub></p>
       <h3>Todas as configurações</h3>
       <p>Imagem e visão noturna, exposição, texto na imagem, qualidade do vídeo, gravação, fotos, disco, detecção
       inteligente, alarmes, rede, usuários e manutenção, para a câmera, o NVR ou cada canal. Só aparecem as opções que
@@ -100,23 +102,6 @@
   </tr>
 </table>
 
-## Desempenho
-
-Os dois apps abertos ao mesmo tempo no mesmo Mac, no Monitor de Atividade:
-
-<p align="center">
-  <img src="docs/images/desempenho.png" alt="Monitor de Atividade: VMS Next e VMS antigo" width="80%">
-</p>
-
-| | VMS Next | VMS antigo (V2.2.1.1) |
-|---|---|---|
-| Memória RAM | **94,2 MB** | 1,27 GB |
-| Threads | **33** | 90 |
-| Portas | **586** | 1.183 |
-| Arquitetura | **Apple Silicon (nativo)** | Intel (via Rosetta) |
-
-O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das threads e das portas. Ele roda direto no chip da Apple e decodifica o vídeo pelo hardware, sem a camada de tradução do Rosetta. É uma medição de um momento; os números mudam conforme quantas câmeras estão na tela.
-
 ## Instalação
 
 1. Baixe o **`VMS-Next-<versão>.dmg`** na página de [Releases](https://github.com/wendersonrodrigues/vms-next/releases/latest) e abra o arquivo.
@@ -128,11 +113,11 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 ## Primeiros passos
 
 1. **Adicionar câmeras:** vá em **Dispositivos → Procurar na rede**. Aparecem as câmeras e NVRs Xiongmai da sua rede; clique em **Adicionar…**, confira o nome e digite o **usuário e a senha do equipamento** (os mesmos do iCSee/XMEye). Câmeras de outras marcas que falam **ONVIF** também aparecem na busca (ou em **Adicionar manualmente → Câmera de outra marca**). Também dá para adicionar pelo IP com **+ → Nova câmera**.
-2. **Ver ao vivo:** clique em **Ao vivo** (⌘2). Escolha o modelo de tela na barra de baixo e arraste câmeras da lista para os quadros. Cada quadro tem embaixo o nome, o **PTZ** (nas câmeras que têm), o som e o botão **expandir**, que abre a câmera em tela cheia (duplo clique também abre).
+2. **Ver ao vivo:** clique em **Ao vivo** (⌘2). Escolha o modelo de tela no alto da janela e arraste câmeras da lista para os quadros. Passe o mouse num quadro para ver o nome da câmera e os botões: **PTZ** (nas câmeras que têm), som, foto, gravar no Mac e **abrir em tela única** (duplo clique também abre).
 3. **Câmera dupla** (duas imagens uma em cima da outra): botão direito → **Dividir em duas (split virtual)**.
 4. **Gravações:** clique em **Gravações** e escolha a câmera na lista. A linha do tempo mostra o dia; clique num ponto para assistir dali e use a data embaixo para escolher outro dia (o calendário marca os dias com gravação). **Baixar** salva em MP4 direto na pasta das Preferências. Câmera sem cartão que grava no NVR: **Editar câmera → Gravações → NVR**.
-5. **Alertas:** em **Eventos → Ajustes dos alertas** escolha quais tipos notificam e tocam som, e se a **IA no Mac** analisa a foto de cada alerta. O **▶ Play** de cada alerta abre a gravação com a agulha no horário dele.
-6. **Configurar uma câmera:** clique em **Configurações** e escolha a câmera ou o NVR na lista. Só aparecem as opções que o equipamento tem.
+5. **Alertas:** em **Eventos → Ajustes dos alertas** escolha quais tipos notificam e tocam som, e se a **IA no Mac** analisa a foto de cada alerta. O **Ver gravação** de cada alerta abre a gravação com a agulha no horário dele.
+6. **Configurar uma câmera:** passe o mouse no nome da câmera ou do NVR, na lista, e clique no botão de **Configurações**, ao lado do **⋯**. Só aparecem as opções que o equipamento tem.
 7. **Preferências (⌘,):** pastas de fotos e downloads, gravação no Mac, tema e segundo plano.
 
 ### Dúvidas comuns
@@ -144,25 +129,34 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 - **As gravações de uma câmera estão no NVR:** em **Editar câmera → Gravações**, escolha **NVR** (ou **Cartão e NVR**) e o canal do NVR que mostra essa câmera. Nas câmeras ONVIF, basta escolher o canal do NVR.
 - **Mudei as câmeras no próprio NVR:** botão direito no NVR → **Sincronizar canais com o NVR…** (ou em Dispositivos). O app mostra o que entra, sai e muda de nome antes de aplicar.
 - **Câmera que não manda alertas** (como muitas ONVIF): em **Eventos**, deixe ligado **Detectar movimento no Mac**.
-- **Levar para outro Mac:** **+ → Exportar câmeras** e, no outro Mac, **Importar câmeras**. As senhas não vão no arquivo.
+- **Levar para outro Mac:** o **+** ao lado da busca → **Exportar câmeras** e, no outro Mac, **Importar câmeras**. As senhas não vão no arquivo.
 
 ## Funcionalidades
 
+### Menu e lista de câmeras
+- **Menu lateral** com ícones de traço, em todas as telas. **Configurações** de cada câmera abre pelo botão ao lado do nome dela, na lista; **Preferências** (do app), pela engrenagem do canto direito, no alto da janela. Um clique no logo mostra a versão.
+- **Voltar** (⌘[) e **Avançar** (⌘]) entre as telas, ao lado dos botões da janela.
+- **⌃⌘S** esconde e mostra só a lista de câmeras; a escolha vale ao trocar de tela.
+- **Busca** na lista (ignora acentos; Esc limpa), com as seções **Câmeras** e **Gravadores**. O **+** fica ao lado da busca.
+- Um **ponto** em cada câmera e canal: verde (conectada), vermelho (gravando no Mac) ou cinza (sem resposta ou ainda não verificada). Passe o mouse para ver o menu **⋯**, igual ao botão direito.
+- **Equipamentos**, no pé da lista, mostra quantos estão conectados e abre Dispositivos.
+
 ### Início
-- Painel com **temperatura** da sua cidade, **alertas de hoje**, **equipamentos conectados**, total de câmeras e **armazenamento** de cada disco, com a origem (HD do NVR ou cartão da câmera) e o tipo de gravação (cíclica ou para quando enche).
+- Painel com **temperatura** da sua cidade, as **câmeras** com miniatura atualizada a cada minuto, os **últimos alertas** com foto, a **situação** dos equipamentos e o **armazenamento** de cada disco, com a origem (HD do NVR ou cartão da câmera) e o tipo de gravação (cíclica ou para quando enche). As miniaturas ficam só na memória do app; nada é gravado no disco.
 - **Conexão de cada equipamento** (conectado, sem conexão e o motivo) com atalhos para o ao vivo e as configurações.
-- Menu de ícones para todas as áreas do app.
 
 ### Ao vivo
-- **Modelos de tela**: Auto (todas as câmeras no melhor tamanho), 1, 4, 1 grande + 5, 1 grande + 7, 9 e 16, em botões na barra de baixo.
+- **Modelos de tela**: Auto (todas as câmeras no melhor tamanho), 1, 4, 1 grande + 5, 1 grande + 7, 9 e 16, em botões no alto da janela (um menu, quando ela está estreita).
 - **Arrastar e soltar** câmeras da lista para os quadros; cada modelo guarda as posições.
 - **Modelos personalizados**: grade de até 6 × 6 com quadros juntados.
-- **Rodízio de telas** (Tour): passa sozinho pelas telas escolhidas, com tempo ajustável.
+- **Rodízio de telas**: passa sozinho pelas telas escolhidas, com tempo ajustável.
 - **Split virtual** para câmeras duplas: uma imagem vira dois quadros (cima e baixo) com um só vídeo da câmera, nomes próprios e o nome oficial sempre junto; o som aparece nas duas metades.
-- Barra embaixo de cada quadro do mosaico: nome (e a câmera ligada, nas metades do split), **PTZ**, **som** e **expandir**.
-- **Zoom digital** em cada quadro e na câmera em tela cheia: **roda do mouse** mirando onde o mouse está, botões, pinça no trackpad e arrastar.
-- Câmera em tela cheia com barra de baixo: **som**, **conversa pela câmera** (microfone do Mac no alto-falante dela), **HD/SD**, **foto**, **Gravar** e **PTZ**.
-- **PTZ** no pé da lista de câmeras, uma câmera por vez, no arranjo do VMS antigo: 8 direções, zoom óptico, íris, foco, passo, **presets** e **ronda** (com janela de edição), escolhidos numa lista. Inverter esquerda/direita e cima/baixo por câmera. O botão só aparece nas câmeras com PTZ (automático ou escolhido em Editar câmera).
+- Imagem limpa: o **nome da câmera** e os botões aparecem ao passar o mouse no quadro: **PTZ**, **som**, **foto**, **gravar no Mac** e **abrir em tela única**. Num quadro pequeno, os que não cabem ficam no botão direito.
+- **Zoom digital** em cada quadro e na câmera em tela única: **roda do mouse** mirando onde o mouse está, botões, pinça no trackpad e arrastar.
+- **Tela única** com a mesma barra das Gravações: **som**, **HD/SD**, **conversa pela câmera** (microfone do Mac no alto-falante dela), **gravar no Mac**, **foto**, **PTZ**, gravações e configurações da câmera.
+- **Câmera dividida** em tela única: a imagem original ou as duas lentes lado a lado, empilhadas ou uma no canto, cada uma com o seu zoom. A escolha é separada da das Gravações.
+- **Tela cheia** (**F**) para o mosaico, também com o rodízio ligado, ou para uma câmera só; **Esc** sai.
+- **PTZ** no pé da lista de câmeras, uma câmera por vez: 8 direções, zoom óptico, íris, foco, passo, **presets** e **ronda** (com janela de edição), escolhidos numa lista. Inverter esquerda/direita e cima/baixo por câmera. O botão só aparece nas câmeras com PTZ (automático ou escolhido em Editar câmera).
 - **Áudio** G.711 das câmeras, um som por vez.
 - Lista de câmeras **reordenável** arrastando; NVR como grupo com seus canais, que podem ser **sincronizados** com o que está configurado no NVR.
 - **Câmeras ONVIF** (outras marcas): ao vivo, HD/SD, foto, gravação no Mac e **PTZ**, inclusive nas câmeras que só aceitam o PTZ do jeito do NVR (como a Yoosee).
@@ -178,16 +172,26 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 ### Gravações
 - A câmera vem da lista ao lado e a busca do dia é automática.
 - **Linha do tempo** de 0 h a 24 h com uma faixa por tipo (alarme, movimento, manual e contínua), hora ao passar o mouse e clique para assistir daquele momento; clicar numa faixa toca aquele tipo, e a faixa que não está tocando fica apagada.
-- **Zoom na linha do tempo** com a roda do mouse ou − / +; para andar pelo dia, arraste a linha, use **‹ ›** ou a barra de posição.
-- **Setas por tipo** (‹ Movimento ›, ‹ Contínua ›) para ir ao trecho anterior ou ao próximo.
-- Barra de data com **‹ ›** de dia em dia, **calendário** que marca os dias com gravação e os dias com vídeo baixado, **Hoje** e a lista de **Arquivos** do dia.
+- **Zoom na linha do tempo** com a roda do mouse ou em 24 h, 6 h, 1 h e 15 min; para andar pelo dia, arraste a linha, use **‹ ›** ou a miniatura do dia. No NVR com muitos canais, a roda sobre eles rola a lista; use ⌘ com a roda ou a régua para o zoom.
+- **Anterior e próximo** seguem o tipo que está tocando; clique no nome da faixa (Movimento, por exemplo) para andar por outro tipo.
+- Barra de data com **‹ ›** de dia em dia, **calendário** que marca os dias com gravação e os dias com vídeo baixado, **Hoje** e o painel **Arquivos** ao lado do vídeo.
 - **Tags** nos vídeos: criar, buscar e tirar; clicar numa tag lista os vídeos com ela, de qualquer dia. Trechos com tag ganham uma marca na linha do tempo.
 - **Origem das gravações** por câmera: cartão, NVR ou os dois (chave **NVR | Cartão**); câmeras ONVIF gravadas no NVR buscam no canal dele.
 - Vídeo **principal ou extra**, busca de **fotos**, **zoom na linha do tempo** e **baixar de novo** o que ficou incompleto. Com o NVR escolhido na lista, uma linha por canal.
 - Vindo de um alerta, **marca vermelha** no horário dele e a agulha já posicionada ali.
-- Reprodução com pausa, saltos de 10 s, barra de progresso, velocidade de ½× a 8× e som; a barra se ajusta em janelas estreitas.
-- **Download em MP4** direto na pasta das Preferências, com câmera, dia, horário e tipo no nome (vídeo sem recomprimir e som em AAC). Os baixados ficam com selo **No Mac**, tom mais claro na linha do tempo e **Mostrar no Finder**.
+- Reprodução com pausa, saltos de 10 s, avanço **quadro a quadro**, barra de tempo com o **buffer** (o quanto do vídeo já chegou), velocidade de ½× a 8×, som e **tela cheia**; os controles se ajustam em janelas estreitas.
+- **Horário digitado**: escreva 14:32 e tecle Enter para ir direto a ele. Sem gravação ali, toca o próximo trecho e avisa.
+- **Câmera dividida**: a imagem original ou as duas lentes lado a lado, empilhadas ou uma no canto, cada uma com o seu zoom. Escolhendo uma lente na lista, só ela aparece.
+- **Ajuste de imagem** só na tela: brilho, contraste, nitidez e saturação, com **Resetar**. A foto e o vídeo baixado não mudam.
+- **Download em MP4** direto na pasta das Preferências, com câmera, dia, horário e tipo no nome (vídeo sem recomprimir e som em AAC). Os baixados ficam com selo **No Mac**, ✓ verde na linha do tempo e **Mostrar no Finder**.
 - **Zoom digital** e **foto do quadro**, inteira ou só da parte ampliada.
+- **Um trecho atrás do outro**: ao fim de um trecho, o próximo toca sozinho, com a mesma velocidade e o mesmo som; num intervalo sem gravação, um aviso oferece **Continuar** no trecho ou no dia seguinte.
+- **Painel Arquivos** ao lado do vídeo, com a capa de cada vídeo, filtro por tipo e a fila de downloads; em **Expandir**, uma tabela para escolher vários e baixar de uma vez.
+- **Downloads em fila**, um por vez em cada equipamento. **Baixados** mostra só o que já está no Mac, mesmo com o equipamento desligado; um download que para no meio é avisado e não vira MP4 cortado.
+- **Tag no segundo exato**: a tag marca também o ponto do vídeo, e a marca na linha do tempo toca dali.
+- **Vídeos assistidos** ficam guardados até a próxima abertura do app, no limite escolhido em Preferências; rever não busca de novo no equipamento.
+- **Prévia** ao passar o mouse na linha do tempo e na barra de tempo, só com o que já está no Mac.
+- **Gerar miniaturas**: guarda no Mac o primeiro quadro de cada vídeo do dia, um por vez, começando pelos alarmes e movimentos. Só quando você clica; espera se você abrir um vídeo ou baixar do mesmo equipamento, e pode ser parado. **Medir miniaturas…**, no menu **⋯**, mostra quanto o equipamento demora.
 
 ### Gravação no Mac
 - Botão **Gravar** em cada câmera: grava o vídeo principal em MP4 no disco do Mac.
@@ -200,22 +204,28 @@ O VMS Next usou **cerca de 13 vezes menos memória RAM**, menos da metade das th
 - **Gravidade** automática (alta, média, baixa), que dá para trocar à mão; movimento sem nada na foto vira **provável falso alarme** (pode ficar só no histórico).
 - **Alertas ONVIF** (movimento, pessoa, câmera tampada) e **detecção de movimento no Mac** para câmeras que não mandam alertas, com sensibilidade ajustável.
 - **Foto do alerta ampliada** com setas para passar de um alerta a outro e **Salvar foto…**.
-- Em cada alerta: **▶ Play** (gravação com a agulha no horário do alerta), **ao vivo**, **nota** e **soneca** (15 min a até amanhã, de um tipo ou de todos os alertas da câmera).
+- Em cada alerta: **Ver gravação** (gravação com a agulha no horário do alerta), **ao vivo**, **nota** e **soneca** (15 min a até amanhã, de um tipo ou de todos os alertas da câmera).
 - Filtros por gravidade, sem os prováveis falsos alarmes e só os com nota; o fim do alarme vira a duração.
 - **Notificações do macOS** e **som no Mac** por tipo de alerta (sons do sistema ou arquivo próprio).
 - **Alertas repetidos juntados** quando a mesma câmera avisa por ela e pelo NVR.
 - **Registro**: o que aconteceu no app (entradas, configurações alteradas, reinícios, fotos, downloads) e o registro guardado em cada equipamento, com filtro por data e tipo e exportação em CSV.
+- **Painel do alerta** ao lado da lista (embaixo, em janela estreita). As **setas do teclado** andam pela lista.
+- **Filtro pela lista de câmeras**: escolha uma câmera para ver só os alertas dela. A câmera e o canal do NVR ligado a ela contam como uma só. Um **×** volta a mostrar todas.
+- Alertas agrupados por **período do dia** (hoje de manhã, ontem e assim por diante).
+- A **contagem de alertas novos** fica no menu lateral, em Eventos.
 
 ### Dispositivos
-- **Procurar na rede** (IPV4 pesquisar): encontra câmeras e NVRs Xiongmai da rede local, com IP, MAC e CloudID, e câmeras **ONVIF** de outras marcas.
+- **Procurar na rede**: encontra câmeras e NVRs Xiongmai da rede local, com IP, MAC e CloudID, e câmeras **ONVIF** de outras marcas.
 - Lista dos equipamentos cadastrados, com editar, configurações e **Sincronizar canais…** nos NVRs.
 - **Importar e exportar** a lista de câmeras para outro Mac (sem as senhas).
 - Senha salva visível no editor (botão de olho).
+- **Tabela** com nome, tipo, endereço IP, situação e **Grava em** (Cartão, NVR, Cartão e NVR, HD do NVR ou Sem cartão). Em janela estreita, tipo e local descem para baixo do nome, e os botões de cada linha viram um menu **⋯**.
+- **Procurar na rede** e **Adicionar** ficam na barra da janela.
 
 ### Configurações (das câmeras)
-Configurações embutidas na janela, para a câmera, o NVR ou o canal escolhido na lista. Começam num menu de ícones e mantêm a tela aberta ao trocar de câmera. Só aparecem as telas e opções que o equipamento informa ter (capacidades `SystemFunction`, `EncodeCapability` e outras). Os valores e as regras de cada tela foram conferidos no próprio código do VMS antigo (mapa em [docs/REA-MAPA-CONFIG.md](docs/REA-MAPA-CONFIG.md)).
+Configurações embutidas na janela, para a câmera, o NVR ou o canal escolhido na lista. As categorias ficam sempre ao lado da lista de equipamentos, com **Buscar ajuste** no alto, e a tela continua a mesma ao trocar de câmera. Em janela estreita (menos de 980 pontos), a lista de equipamentos se recolhe e o botão dela a traz de volta no lugar das categorias. Só aparecem as telas e opções que o equipamento informa ter (capacidades `SystemFunction`, `EncodeCapability` e outras). Cada tela mostra só os ajustes: a explicação aparece no **ⓘ** ao lado.
 
-- **Imagem e visão noturna**: brilho, contraste, saturação, matiz, espelhar, virar, contraluz, anti-cintilação e os modos de visão noturna (colorida, infravermelha e luz dupla), com **prévia ilustrada** de cada ajuste.
+- **Imagem e visão noturna**: brilho, contraste, saturação, matiz, espelhar, virar, contraluz, anti-cintilação e os modos de visão noturna (colorida, infravermelha e luz dupla), com a **foto da própria câmera** como prévia (cores e espelhamento na hora, antes de salvar); sem foto, a ilustração de cada ajuste.
 - **Exposição e ajustes finos**: modo de exposição com os tempos da câmera, ganho, faixa dinâmica (WDR), ruído, estilo e filtro IR.
 - **Texto na imagem** e máscaras de privacidade.
 - **Qualidade do vídeo e som**: seletor de canal (câmeras de lente dupla), compressão (H.265X/H.265), resolução, qualidade, FPS, CBR/VBR, taxa de bits, intervalo de quadro, áudio, perfil e Smart Encode (H265AI), com aviso para reiniciar.
@@ -223,20 +233,24 @@ Configurações embutidas na janela, para a câmera, o NVR ou o canal escolhido 
 - **Gravação** com agenda semanal pintável, **Fotos automáticas** e **Disco / cartão**.
 - **Alarmes**: detecção inteligente com área e linha de aviso e a **voz do aviso** (qual voz, repetição e horários), **detecção de rosto**, perda de vídeo, câmera bloqueada, veículos, problemas no equipamento (com reiniciar quando o cartão falhar), saída de alarme e **alarme manual**.
 - **Câmeras e canais** (NVR): câmera de cada canal com **+** (pôr câmera), engrenagem (trocar câmera ou acesso) e **X** (tirar do NVR) em cada linha, procurar câmeras na rede do NVR, estado e modo dos canais.
-- **Equipamento**: sistema e horário (com fuso horário e servidor de horário), manutenção, usuários, restaurar padrão, **rede** no formato TCP/IP do VMS antigo (interface, DHCP, DNS, portas TCP/HTTP/ONVIF, download rápido e política de transmissão), **Wi-Fi** (procurar redes e trocar de rede com segurança), serviços de rede (nuvem, RTSP, filtro de IP, **e-mail e FTP com teste**, **DDNS**, **UPnP**, notificações no celular), **PTZ por cabo** (RS485) e informações.
+- **Equipamento**: sistema e horário (com fuso horário e servidor de horário), manutenção, usuários, restaurar padrão, **rede** (interface, DHCP, DNS, portas TCP/HTTP/ONVIF, download rápido e política de transmissão), **Wi-Fi** (procurar redes e trocar de rede com segurança), serviços de rede (nuvem, RTSP, filtro de IP, **e-mail e FTP com teste**, **DDNS**, **UPnP**, notificações no celular), **PTZ por cabo** (RS485) e informações.
 - **Diagnóstico** em JSON (sem senhas) em cada tela, e **Capacidades…** e **Varredura completa…** em Informações.
+- **Salvar** só acende com mudança; no NVR, com **Todos** escolhido, fica sempre aceso, porque copia o ajuste para todos os canais.
+- Mudança não salva ao trocar de tela não se perde: embaixo aparece o aviso "as mudanças não foram salvas", por 1 minuto, com **Salvar agora**. Valor inválido: o aviso diz qual é e não oferece salvar.
 
 ### Acessibilidade e teclado
-Interface revista pelas regras da Apple para o macOS ([docs/REVISAO-INTERFACE-MACOS.md](docs/REVISAO-INTERFACE-MACOS.md)).
+Interface revista pelas regras da Apple para o macOS.
 - Cores com contraste mínimo também no modo claro e reforçadas com **Aumentar contraste**; respeita **Reduzir movimento**.
 - **VoiceOver** em português em todos os botões, nos quadros de vídeo (estado e ações), no PTZ, na agenda e nos editores.
-- Atalhos: **⌘,** Preferências · **⌘1–⌘6** telas · **⌥⌘← ⌥⌘→** páginas do mosaico · **⌥⌘↑** voltar ao mosaico · **⌥⌘R** rodízio · nas Gravações **espaço**, **← →** e **⌘D** · **⌘R** recarregar as configurações.
+- Atalhos: **⌘,** Preferências · **⌘1–⌘6** telas · **⌥⌘← ⌥⌘→** páginas do mosaico · **⌥⌘↑** voltar ao mosaico · **⌥⌘R** rodízio · no Ao vivo **F** (tela cheia) e **Esc** (sair dela ou voltar ao mosaico) · nas Gravações **espaço**, **← →**, **, .** (quadro a quadro), **⇧← ⇧→** (trecho anterior e próximo), **F** (tela cheia), **Esc**, **T** (tags) e **⌘D** · **⌘R** recarregar as configurações.
 
 ### Barra de menus
 - Últimos alertas, com os repetidos seguidos juntados numa linha só.
 - Botões em ícone: abrir o app, ligar e desligar os alertas, **câmeras silenciadas** (escolher de quais receber alertas), opções e sair.
 
 ### Preferências
+Uma seção por vez, na lista ao lado: Aparência, Arquivos, Gravação no Mac, Ao abrir o app, Captura automática, Alertas e Segundo plano.
+
 - **Idioma**: português ou inglês (ou igual ao Mac); o app reinicia no idioma escolhido.
 - Tema claro, escuro ou igual ao Mac.
 - Pastas de fotos, downloads e gravações, e se pergunta onde salvar.
@@ -259,10 +273,9 @@ O que está nos planos (ideias e pedidos são bem-vindos nas *Issues*):
 - Opção **H265+** da codificação inteligente e conferência do perfil de codificação em mais modelos.
 - **Filtro de IP** e **horário de verão** editáveis.
 - Trocar o IP de uma câmera pelo NVR e **atualizar o firmware** pelo app.
-- Mais preferências do VMS antigo (conectar sozinho, trocar HD/SD automático).
+- Mais preferências (conectar sozinho, trocar HD/SD automático).
 - **YOLOX-Tiny** (Core ML) como opção da IA, para achar veículos pequenos e contar cada um.
 - Reconhecer **pessoas conhecidas** pelo rosto e detectar **sons** (vidro quebrando, latido, sirene) nos alertas.
-- Prévia em miniatura ao passar o mouse na linha do tempo das Gravações.
 - Testes com mais modelos de câmeras e NVRs Xiongmai.
 
 ## Requisitos
@@ -279,6 +292,8 @@ O português é o idioma original: os textos do código são as chaves. O inglê
 `Text`, `Button`, `Label`, `.help` e parecidos, ou `String(localized: "...")` quando vai para uma variável. Para
 listar os textos, compile com `-Xswiftc -emit-localized-strings -Xswiftc -emit-localized-strings-path -Xswiftc <pasta>`.
 
+Este README também tem as duas línguas: ao mudar o `README.md`, atualize o [README.en.md](README.en.md).
+
 ## Compilar a partir do código
 
 ```bash
@@ -288,13 +303,15 @@ open "build/VMS Next.app"
 
 O script compila em modo release para arm64 e monta `build/VMS Next.app` com assinatura ad-hoc, os ícones, as imagens de exemplo e a tradução dos menus. Na primeira execução, o macOS pede acesso à **rede local**, necessário para falar com as câmeras.
 
+Para rodar os testes: `swift test`.
+
 O projeto é um Swift Package (`Package.swift`) e também abre direto no Xcode.
 
 ## Como funciona
 
 | Camada | Pasta | Responsabilidade |
 |---|---|---|
-| App | `Sources/VMSNext/App` | Janela principal, Início, coluna de ícones, Dispositivos, preferências, tema, modelos de tela e rodízio |
+| App | `Sources/VMSNext/App` | Janela principal, Início, menu lateral de ícones, Dispositivos, preferências, tema, modelos de tela e rodízio |
 | Streaming | `Sources/VMSNext/Streaming` | Cliente RTSP próprio (Digest, TCP interleaved), SDP e depacketização RTP H.264/H.265 |
 | Vídeo | `Sources/VMSNext/Video` | `CMSampleBuffer`, exibição em `AVSampleBufferDisplayLayer`, vídeo compartilhado entre quadros, split, zoom, foto e gravação no Mac |
 | Áudio | `Sources/VMSNext/Audio` | Decodificação G.711 e reprodução |
@@ -332,7 +349,7 @@ Ideias, problemas e melhorias são bem-vindos pelas *Issues* e *Pull Requests* d
 
 ## Créditos
 
-Criado por **Wenderson Rodrigues**. Ícones e imagens de exemplo gerados no Magnific. Configurações conferidas no VMS antigo com o [REA](https://github.com/morluto/rea) e o Hopper.
+Criado por **Wenderson Rodrigues**. Ícones e imagens de exemplo gerados no Magnific. Protocolo das câmeras estudado com o [REA](https://github.com/morluto/rea) e o Hopper.
 
 ## Aviso
 

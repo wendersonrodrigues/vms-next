@@ -3,7 +3,7 @@ import Foundation
 /// "Parâmetros da cam": lê Camera.Param e AVEnc.VideoColor do canal, expõe os campos
 /// conhecidos e grava de volta o objeto completo, preservando o que o app não entende.
 @MainActor
-final class CameraParamsModel: ObservableObject {
+final class CameraParamsModel: SettingsDraft {
     /// Valores de DayNightColor na ordem da lista "Modo dia/noite" do VMS antigo (o índice é o valor).
     /// Os três últimos só existem em câmeras de luz dupla; a capacidade "Camera" diz se a câmera tem.
     struct DayNightMode {
@@ -52,6 +52,10 @@ final class CameraParamsModel: ObservableObject {
     @Published private(set) var error: String?
     @Published private(set) var notice: String?
     @Published var diagnosticText: String?
+    /// Gravações que deram certo: a prévia pede outra foto a cada uma.
+    @Published private(set) var saves = 0
+    /// Os campos já têm o que foi lido do equipamento.
+    private var hasRead = false
 
     @Published private(set) var hasImageParams = false
     @Published private(set) var hasColor = false
@@ -149,6 +153,77 @@ final class CameraParamsModel: ObservableObject {
     private var colorName: String { "AVEnc.VideoColor.[\(camera.channel - 1)]" }
     private var paramExName: String { "Camera.ParamEx.[\(camera.channel - 1)]" }
 
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if let dict = ConfigValue.object(in: paramRaw) {
+            // Entra mesmo sem DayNightColor: é o Salvar que avisa que o modelo não tem o campo.
+            result["dayNight"] = dayNight
+            if dict["DncThr"] != nil { result["threshold"] = Int(dayNightThreshold) }
+            if dict["PictureMirror"] != nil { result["mirror"] = mirror }
+            if dict["PictureFlip"] != nil { result["flip"] = flip }
+            if dict["BLCMode"] != nil { result["backlight"] = backlight }
+            if dict["RejectFlicker"] != nil { result["antiFlicker"] = antiFlicker }
+        }
+        if hasDayNightAdjust, ConfigValue.object(in: paramExRaw) != nil { result["dayNightAdjust"] = Int(dayNightAdjust) }
+        if hasColor, colorRaw is [Any] {
+            result["brightness"] = Int(brightness)
+            result["contrast"] = Int(contrast)
+            result["saturation"] = Int(saturation)
+            result["hue"] = Int(hue)
+        }
+        if let light = whiteLightRaw {
+            result["nightMode"] = nightMode
+            if light["Brightness"] != nil { result["lightBrightness"] = Int(lightBrightness) }
+            if let trigger = light["MoveTrigLight"] as? [String: Any] {
+                if trigger["Level"] != nil { result["triggerLevel"] = triggerLevel }
+                if trigger["Duration"] != nil { result["triggerDuration"] = triggerDuration }
+            }
+        }
+        return result
+    }
+    /// Os ajustes da tela que a prévia mostra. O que o equipamento não informa fica no padrão.
+    var editedImage: ImageSettings {
+        ImageSettings(brightness: hasColor ? Int(brightness) : 50, contrast: hasColor ? Int(contrast) : 50,
+                      saturation: hasColor ? Int(saturation) : 50, hue: hasColor ? Int(hue) : 50,
+                      mirror: hasImageParams && mirror, flip: hasImageParams && flip)
+    }
+
+    /// Os mesmos ajustes como estão no equipamento; nil antes da leitura ou sem nenhum deles.
+    var deviceImage: ImageSettings? {
+        guard hasRead, hasColor || hasImageParams else { return nil }
+        let params = hasImageParams ? ConfigValue.object(in: paramRaw) : nil
+        let first = hasColor ? (colorRaw as? [Any])?.first as? [String: Any] : nil
+        let color = first?["VideoColorParam"] as? [String: Any]
+        func level(_ key: String) -> Int { ConfigValue.int(color?[key]) ?? 50 }
+        return ImageSettings(brightness: level("Brightness"), contrast: level("Contrast"),
+                             saturation: level("Saturation"), hue: level("Hue"),
+                             mirror: ConfigValue.int(params?["PictureMirror"]) == 1,
+                             flip: ConfigValue.int(params?["PictureFlip"]) == 1)
+    }
+
+    /// À noite a imagem fica em cores? Com luz branca é o modo dela que manda.
+    var nightInColor: Bool {
+        hasWhiteLight ? nightMode == "Auto" : dayNight == 1 || dayNight == 4
+    }
+
+    var configNames: Set<String> { [paramName, paramExName, colorName, whiteLightName] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { (hasImageParams || hasColor) && hasChanges }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        paramRaw = ["DayNightColor": 0, "DncThr": 30, "PictureMirror": "0x00000000"]
+        colorRaw = [["VideoColorParam": ["Brightness": 50, "Contrast": 50, "Saturation": 50, "Hue": 50]]]
+        readParams()
+        readColor()
+        hasRead = true
+        tracker.mark(values)
+    }
+
     init(camera: Camera) {
         self.camera = camera
     }
@@ -157,6 +232,8 @@ final class CameraParamsModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
+        hasRead = false
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -173,12 +250,15 @@ final class CameraParamsModel: ObservableObject {
             if !hasImageParams && !hasColor && !hasWhiteLight {
                 error = String(localized: "Este equipamento não informou parâmetros de imagem para o canal \(camera.channel).")
             }
+            hasRead = true
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    func save() async {
+        var sent = values
         saving = true
         error = nil
         notice = nil
@@ -249,11 +329,17 @@ final class CameraParamsModel: ObservableObject {
                     let name = dayNightOptions.first { $0.value == applied }?.label ?? "\(applied)"
                     dayNight = applied
                     dayNightChanged = false
-                    error = String(localized: "Esta câmera não deixa trocar o modo dia/noite pelo computador (o VMS antigo também não consegue) e continua em \"\(name)\". As outras configurações foram aplicadas. Para trocar o modo, use o app iCSee.")
+                    // O resto foi gravado; o modo fica o que a câmera mostra.
+                    sent["dayNight"] = applied
+                    tracker.mark(sent)
+                    saves += 1
+                    error = String(localized: "Esta câmera não deixa trocar o modo dia/noite pelo computador e continua em \"\(name)\". As outras configurações foram aplicadas. Para trocar o modo, use o app iCSee.")
                     return
                 }
             }
             dayNightChanged = false
+            tracker.mark(sent)
+            saves += 1
             notice = String(localized: "Configurações aplicadas.")
         } catch {
             self.error = error.localizedDescription

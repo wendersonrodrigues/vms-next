@@ -32,7 +32,7 @@ enum ConfigFormSpecs {
                             title: String(localized: "Qualidade da imagem"), original: "Qualidade",
                             detail: String(localized: "Só no modo variável (VBR). Mais qualidade usa mais espaço no disco e mais internet."),
                             enabledWhen: vbr),
-                ConfigField(source: 0, path: video + ["FPS"], kind: .choice((1 ... 30).map { ConfigOption(String($0), "\($0) quadros/s") }),
+                ConfigField(source: 0, path: video + ["FPS"], kind: .choice((1 ... 30).map { ConfigOption(String($0), String(localized: "\($0) quadros/s")) }),
                             title: String(localized: "Quadros por segundo"), original: "FPS",
                             detail: String(localized: "Mais quadros deixam o movimento mais suave e ocupam mais espaço.")),
                 ConfigField(source: 0, path: video + ["BitRateControl"], kind: .choice(bitRateControls),
@@ -213,7 +213,7 @@ enum ConfigFormSpecs {
         let channel = camera.channel - 1
         let level0to5 = (0 ... 5).map { ConfigOption(String($0), String($0)) }
         return ConfigFormSpec(
-            intro: String(localized: "Ajustes finos da imagem que o VMS antigo mostra em Parâmetros da cam. Brilho, cores, espelhar e visão noturna ficam em \"Imagem e visão noturna\"."),
+            intro: String(localized: "Ajustes finos da imagem. Brilho, cores, espelhar e visão noturna ficam em \"Imagem e visão noturna\"."),
             sources: [
                 ConfigSource(name: "Camera.Param.[\(channel)]"),
                 ConfigSource(name: "Camera.ParamEx.[\(channel)]"),
@@ -270,7 +270,7 @@ enum ConfigFormSpecs {
                     ]), title: String(localized: "Modo de cena"), original: "Modo de cena",
                     detail: String(localized: "Ajusta as cores para o tipo de luz do local.")),
                     ConfigField(source: 1, path: ["Style"], kind: .choice([
-                        ConfigOption("typedefault", "Estilo 1"), ConfigOption("type1", "Estilo 2"), ConfigOption("type2", "Estilo 3"),
+                        ConfigOption("typedefault", String(localized: "Estilo 1")), ConfigOption("type1", String(localized: "Estilo 2")), ConfigOption("type2", String(localized: "Estilo 3")),
                     ]), title: String(localized: "Perfil de imagem"), original: "Perfil de vídeo",
                     detail: String(localized: "Predefinições de nitidez e cor da fábrica.")),
                     ConfigField(source: 0, path: ["Day_nfLevel"], kind: .choice(level0to5),
@@ -301,8 +301,8 @@ enum ConfigFormSpecs {
                 // Só nas câmeras que informam a função, como no VMS antigo.
                 ConfigSection(title: String(localized: "Orientação e lente"), fields: [
                     ConfigField(source: 1, path: ["CorridorMode"], kind: .choice([
-                        ConfigOption("0", "Normal"), ConfigOption("1", "Corredor 1"),
-                        ConfigOption("2", String(localized: "Reflexo")), ConfigOption("3", "Corredor 2"),
+                        ConfigOption("0", "Normal"), ConfigOption("1", String(localized: "Corredor 1")),
+                        ConfigOption("2", String(localized: "Reflexo")), ConfigOption("3", String(localized: "Corredor 2")),
                     ]), title: String(localized: "Modo corredor"), original: "CorridorMode",
                     detail: String(localized: "Gira a imagem para ficar em pé, útil em corredores e portas estreitas."),
                     requires: "OtherFunction.SupportCorridorMode"),
@@ -441,7 +441,7 @@ enum ConfigFormSpecs {
 
     static func networkServices(camera: Camera) -> ConfigFormSpec {
         ConfigFormSpec(
-            intro: String(localized: "As outras abas da Rede do VMS antigo. TCP/IP (endereço, DNS, portas, ONVIF e transmissão) fica em \"Rede\"; o Wi-Fi tem tela própria."),
+            intro: String(localized: "Os outros serviços de rede. TCP/IP (endereço, DNS, portas, ONVIF e transmissão) fica em \"Rede\"; o Wi-Fi tem tela própria."),
             sources: [
                 ConfigSource(name: "NetWork.NetCommon"),
                 ConfigSource(name: "NetWork.Nat"),
@@ -466,7 +466,7 @@ enum ConfigFormSpecs {
                                 enabledWhen: ConfigCondition(source: 1, path: ["NatEnable"], values: ["1"])),
                 ], requires: "NetServerFunction.NetNat"),
                 ConfigSection(title: "RTSP (RTSP)",
-                              footer: String(localized: "O VMS Next usa o RTSP para o vídeo ao vivo das câmeras avulsas. Se mudar a porta, ajuste também \"Porta RTSP\" em Editar câmera."),
+                              footer: String(localized: "O VMS Next usa o RTSP para o vídeo ao vivo das câmeras avulsas. Se mudar a porta, ajuste também \"Porta RTSP\" em Editar câmera."), pinnedFooter: true,
                               fields: [
                                   ConfigField(source: 2, path: ["IsServer"], kind: .toggle,
                                               title: String(localized: "Servidor RTSP ligado"), original: "RTSP"),
@@ -474,7 +474,7 @@ enum ConfigFormSpecs {
                                               title: String(localized: "Porta RTSP"), original: "Porta"),
                               ], requires: "NetServerFunction.NetRTSP"),
                 ConfigSection(title: String(localized: "Filtro de IP (Filtro de IP)"),
-                              footer: String(localized: "Somente leitura: um filtro errado bloqueia o próprio Mac. Para mudar, use o VMS antigo ou o iCSee."),
+                              footer: String(localized: "Somente leitura: um filtro errado bloqueia o próprio Mac. Para mudar, use o iCSee."), pinnedFooter: true,
                               fields: [
                                   ConfigField(source: 3, path: ["Enable"], kind: .info, title: String(localized: "Filtro ligado")),
                                   ConfigField(source: 3, path: ["TrustList"], kind: .ipAddress, title: String(localized: "Endereços permitidos"), original: "Lista branca"),
@@ -509,7 +509,7 @@ enum ConfigFormSpecs {
                     ConfigField(source: 7, path: ["Title"], kind: .text, title: String(localized: "Assunto"), original: "Título"),
                 ], requires: "NetServerFunction.NetEmail",
                 action: ConfigAction(title: String(localized: "Testar e-mail"),
-                                     help: String(localized: "A câmera envia um e-mail de teste com os dados da tela (mesmo antes de aplicar)."),
+                                     help: String(localized: "A câmera envia um e-mail de teste com os dados da tela (mesmo antes de salvar)."),
                                      run: { await serviceTest($0, source: 7, name: "OPMailTest") })),
                 ConfigSection(title: String(localized: "Servidor FTP (FTP)"),
                               footer: String(localized: "Para a ação \"Enviar para servidor FTP\" das detecções: a câmera manda fotos e vídeos dos alarmes para lá."),
@@ -526,7 +526,7 @@ enum ConfigFormSpecs {
                                 original: "Comprimento máx. do arquivo"),
                 ], requires: "NetServerFunction.NetFTP",
                 action: ConfigAction(title: String(localized: "Testar FTP"),
-                                     help: String(localized: "A câmera tenta entrar no servidor com os dados da tela (mesmo antes de aplicar)."),
+                                     help: String(localized: "A câmera tenta entrar no servidor com os dados da tela (mesmo antes de salvar)."),
                                      run: { await serviceTest($0, source: 8, name: "OPFTPTest") })),
                 ConfigSection(title: String(localized: "Nome na internet (DDNS)"),
                               footer: String(localized: "Um endereço fixo (ex.: minhacasa.no-ip.org) que acompanha o IP da sua internet. Precisa de conta no serviço escolhido."),
@@ -550,7 +550,7 @@ enum ConfigFormSpecs {
                     ConfigField(source: 10, path: ["MobilePort"], kind: .info, title: String(localized: "Porta do celular aberta")),
                 ], requires: "NetServerFunction.NetUPNP"),
             ],
-            confirmApply: String(localized: "Algumas destas opções podem cortar o acesso pelo celular ou o vídeo ao vivo. Confira antes de aplicar."),
+            confirmApply: String(localized: "Algumas destas opções podem cortar o acesso pelo celular ou o vídeo ao vivo. Confira antes de salvar."),
             abilities: ["DDNSService"])
     }
 }

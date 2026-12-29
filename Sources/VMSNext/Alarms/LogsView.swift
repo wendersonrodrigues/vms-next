@@ -4,53 +4,64 @@ import UniformTypeIdentifiers
 /// "Registro" do VMS antigo, com as duas abas: Cliente (o que aconteceu no VMS Next) e
 /// Dispositivo (o registro guardado em cada câmera ou NVR, lido com OPLogQuery).
 struct LogsView: View {
+    /// Câmeras da lista de câmeras (ver `AlertFilter.cameras`); nil = todas.
+    let cameras: Set<Camera.ID>?
+    /// Nome do que filtra o registro do app; nil com todas as câmeras.
+    let title: String?
+    /// Equipamento a marcar no registro do dispositivo; nil não muda o seletor.
+    let device: Camera.ID?
+    let onShowAll: () -> Void
     @EnvironmentObject private var store: CameraStore
     @ObservedObject private var appLog = AppLog.shared
     @StateObject private var model = DeviceLogModel()
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("Registro", selection: $model.tab) {
-                    Text("Cliente (este app)").tag(DeviceLogModel.Tab.client)
-                    Text("Dispositivo").tag(DeviceLogModel.Tab.device)
+            FlowLayout(spacing: Space.m) {
+                Segments(String(localized: "Registro"), selection: $model.tab,
+                         [Segment(DeviceLogModel.Tab.client, String(localized: "Cliente (este app)")),
+                          Segment(DeviceLogModel.Tab.device, String(localized: "Dispositivo"))])
+                HStack(spacing: Space.m) {
+                    DatePicker("De", selection: $model.from)
+                    DatePicker(String(localized: "até"), selection: $model.to)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 .fixedSize()
-                DatePicker("De", selection: $model.from)
-                DatePicker(String(localized: "até"), selection: $model.to)
-                Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.m)
-            HStack(spacing: 12) {
-                if model.tab == .device {
-                    Picker("Equipamento", selection: $model.deviceID) {
-                        ForEach(devices, id: \.id) { Text($0.displayName).tag(Optional($0.id)) }
-                    }
-                    .frame(maxWidth: 260)
-                    Picker("Tipo", selection: $model.deviceType) {
-                        ForEach(DeviceLogModel.types, id: \.value) { Text($0.label).tag($0.value) }
-                    }
-                    .frame(maxWidth: 220)
-                    Button {
-                        if let camera = devices.first(where: { $0.id == model.deviceID }) {
-                            Task { await model.search(camera: camera) }
+            HStack(alignment: .top, spacing: Space.m) {
+                FlowLayout(spacing: Space.m) {
+                    if model.tab == .device {
+                        Picker("Equipamento", selection: $model.deviceID) {
+                            ForEach(devices, id: \.id) { Text($0.displayName).tag(Optional($0.id)) }
                         }
-                    } label: {
-                        Label("Procurar", systemImage: "magnifyingglass")
+                        .frame(maxWidth: 260)
+                        Picker("Tipo", selection: $model.deviceType) {
+                            ForEach(DeviceLogModel.types, id: \.value) { Text($0.label).tag($0.value) }
+                        }
+                        .frame(maxWidth: 220)
+                        Button {
+                            if let camera = devices.first(where: { $0.id == model.deviceID }) {
+                                Task { await model.search(camera: camera) }
+                            }
+                        } label: {
+                            Label("Procurar", systemImage: "magnifyingglass")
+                        }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(model.loading || model.deviceID == nil)
+                        if model.loading { ProgressView().controlSize(.small) }
+                    } else {
+                        Picker("Tipo", selection: $model.clientCategory) {
+                            Text("Todos").tag(AppLog.Category?.none)
+                            ForEach(AppLog.Category.allCases) { Text($0.label).tag(Optional($0)) }
+                        }
+                        .frame(maxWidth: 260)
+                        if let title {
+                            FilterChip.only(title, showAll: onShowAll)
+                        }
                     }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.loading || model.deviceID == nil)
-                    if model.loading { ProgressView().controlSize(.small) }
-                } else {
-                    Picker("Tipo", selection: $model.clientCategory) {
-                        Text("Todos").tag(AppLog.Category?.none)
-                        ForEach(AppLog.Category.allCases) { Text($0.label).tag(Optional($0)) }
-                    }
-                    .frame(maxWidth: 260)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Exportar…", action: export)
                     .disabled(rows.isEmpty)
                 if model.tab == .client {
@@ -79,8 +90,16 @@ struct LogsView: View {
             }
             .padding(Space.s)
         }
-        .onAppear {
-            if model.deviceID == nil { model.deviceID = devices.first?.id }
+        // Os dois: outro canal do mesmo NVR muda as câmeras, mas não o equipamento.
+        .onChange(of: device, initial: true) { followList() }
+        .onChange(of: cameras) { followList() }
+    }
+
+    private func followList() {
+        if let device {
+            model.choose(device)
+        } else if model.deviceID == nil {
+            model.deviceID = devices.first?.id
         }
     }
 
@@ -101,7 +120,9 @@ struct LogsView: View {
         case .device:
             return model.rows
         case .client:
+            let names = AlertRules.logDevices(cameras, in: store.cameras)
             return appLog.entries
+                .filter { entry in names.map { set in entry.device.map(set.contains) ?? false } ?? true }
                 .filter { $0.date >= model.from && $0.date <= model.to }
                 .filter { model.clientCategory == nil || $0.category == model.clientCategory }
                 .map { LogRow(time: DeviceTime.string($0.date), user: Vault.shared.user, type: $0.category.label,
@@ -111,7 +132,8 @@ struct LogsView: View {
 
     private func export() {
         let prefs = AppPreferences.shared
-        let name = "Registro \(model.tab == .client ? "cliente" : "dispositivo") \(AppPreferences.stamp(Date()))"
+        let title = model.tab == .client ? String(localized: "Registro cliente") : String(localized: "Registro dispositivo")
+        let name = "\(title) \(AppPreferences.stamp(Date()))"
         guard let url = prefs.destination(named: name, in: prefs.downloadFolder, type: .commaSeparatedText) else { return }
         let escape: (String) -> String = { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
         let lines = [String(localized: "Horário,Usuário,Tipo,Equipamento,Nota")]
@@ -148,34 +170,63 @@ final class DeviceLogModel: ObservableObject {
     @Published private(set) var rows: [LogRow] = []
     @Published private(set) var loading = false
     @Published private(set) var message: String?
+    /// Muda a cada busca ou troca de equipamento: resposta de busca antiga é descartada.
+    private var generation = 0
+    /// Equipamento das linhas ou da mensagem na tela.
+    private var resultDevice: Camera.ID?
+
+    /// Marca o equipamento escolhido na lista de câmeras; se for outro, o resultado anterior sai.
+    func choose(_ id: Camera.ID) {
+        guard id != deviceID || (resultDevice != nil && resultDevice != id) else { return }
+        deviceID = id
+        resultDevice = nil
+        generation += 1
+        rows = []
+        message = nil
+        loading = false
+    }
 
     /// OPLogQuery (código 1442) devolve até 128 registros por vez; continua de onde parou.
-    func search(camera: Camera) async {
+    /// `fetch` troca o pedido ao equipamento nos testes.
+    func search(camera: Camera, fetch: (([String: Any]) async throws -> [String: Any])? = nil) async {
+        generation += 1
+        let current = generation
+        resultDevice = camera.id
         loading = true
         message = nil
         rows = []
-        defer { loading = false }
+        defer { if current == generation { loading = false } }
         do {
-            let client = try await DeviceSessions.shared.client(for: camera)
+            let send: ([String: Any]) async throws -> [String: Any]
+            if let fetch {
+                send = fetch
+            } else {
+                let client = try await DeviceSessions.shared.client(for: camera)
+                send = { try await client.command(code: 1442, name: "OPLogQuery", payload: $0) }
+            }
             var position = 0
             var result: [LogRow] = []
             for _ in 0 ..< 40 {
-                let response = try await client.command(code: 1442, name: "OPLogQuery", payload: [
+                guard current == generation else { return }
+                let response = try await send([
                     "BeginTime": DeviceTime.string(from), "EndTime": DeviceTime.string(to),
                     "LogPosition": position, "Type": deviceType,
-                ] as [String: Any])
+                ])
                 let page = response["OPLogQuery"] as? [[String: Any]] ?? []
                 result += page.map { entry in
+                    // "Data" é o nome do campo no protocolo: não é traduzido.
                     LogRow(time: entry["Time"] as? String ?? "", user: entry["User"] as? String ?? "",
                            type: Self.label(entry["Type"] as? String ?? ""), device: camera.name,
-                           note: entry[String(localized: "Data")] as? String ?? "")
+                           note: entry["Data"] as? String ?? "")
                 }
                 guard page.count >= 128, let last = ConfigValue.int(page.last?["Position"]) else { break }
                 position = last + 1
             }
+            guard current == generation else { return }
             rows = result
             if result.isEmpty { message = String(localized: "Nenhum registro neste período.") }
         } catch {
+            guard current == generation else { return }
             message = error.localizedDescription
         }
     }
@@ -183,8 +234,8 @@ final class DeviceLogModel: ObservableObject {
     /// Tipos que o equipamento envia, em português; os desconhecidos aparecem como vieram.
     static func label(_ type: String) -> String {
         let names: [String: String] = [
-            "LogIn": "Entrada", "LogOut": String(localized: "Saída"), "SaveConfig": String(localized: "Configuração salva"), "SetTime": String(localized: "Hora alterada"),
-            "Reboot": String(localized: "Reinício"), "ShutDown": "Desligamento", "Upgrade": String(localized: "Atualização"),
+            "LogIn": String(localized: "Entrada"), "LogOut": String(localized: "Saída"), "SaveConfig": String(localized: "Configuração salva"), "SetTime": String(localized: "Hora alterada"),
+            "Reboot": String(localized: "Reinício"), "ShutDown": String(localized: "Desligamento"), "Upgrade": String(localized: "Atualização"),
             "EventStart": String(localized: "Alarme (início)"), "EventStop": String(localized: "Alarme (fim)"), "StorageDeviceError": String(localized: "Erro no disco"),
             "DiskChanged": String(localized: "Disco trocado"), "RecordStart": String(localized: "Gravação iniciada"), "RecordStop": String(localized: "Gravação parada"),
             "FileAccess": String(localized: "Acesso a arquivo"), "ClearLog": String(localized: "Registro apagado"), "AddUser": String(localized: "Conta criada"),

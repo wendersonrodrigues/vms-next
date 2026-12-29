@@ -133,6 +133,15 @@ struct CameraSplit: Codable, Hashable {
 /// Parte da imagem mostrada num quadro.
 enum SplitPart: String, Hashable, Codable {
     case full, top, bottom
+
+    /// Ícone da lente, o mesmo na lista e sobre a imagem.
+    var icon: String? {
+        switch self {
+        case .full: return nil
+        case .top: return "rectangle.tophalf.filled"
+        case .bottom: return "rectangle.bottomhalf.filled"
+        }
+    }
 }
 
 extension Camera {

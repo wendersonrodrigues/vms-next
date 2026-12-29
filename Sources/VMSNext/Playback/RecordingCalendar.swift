@@ -14,6 +14,8 @@ final class DownloadedRecordings: ObservableObject {
         /// Stream e foto entram na chave; arquivos antigos (sem esses campos) eram todos do principal.
         var stream: Int? = nil
         var photo: Bool? = nil
+        /// Hora da gravação em cada ponto do MP4 (nil = baixado antes de ela ser guardada).
+        var times: RecordingTimeMap? = nil
 
         var key: String { DownloadedRecordings.key(cameraID, begin, stream: stream ?? 0, photo: photo ?? false) }
     }
@@ -29,7 +31,11 @@ final class DownloadedRecordings: ObservableObject {
 
     static let shared = DownloadedRecordings()
 
-    @Published private(set) var items: [String: Item] = [:]
+    @Published private(set) var items: [String: Item] = [:] {
+        didSet { names = [:] }
+    }
+    /// `downloadedFiles` já calculado por câmera: o disco só é olhado quando a lista ou os baixados mudam.
+    private var names: [Camera.ID: (list: [Recording], files: Set<String>)] = [:]
 
     private let fileURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -49,10 +55,10 @@ final class DownloadedRecordings: ObservableObject {
         }
     }
 
-    func mark(_ recording: Recording, camera: Camera, url: URL) {
+    func mark(_ recording: Recording, camera: Camera, url: URL, times: RecordingTimeMap? = nil) {
         items[Self.key(recording, camera)] = Item(cameraID: camera.id, fileName: recording.fileName,
                                                   begin: recording.begin, end: recording.end, path: url.path,
-                                                  stream: recording.stream, photo: recording.isPhoto)
+                                                  stream: recording.stream, photo: recording.isPhoto, times: times)
         save()
     }
 
@@ -63,15 +69,51 @@ final class DownloadedRecordings: ObservableObject {
         return URL(fileURLWithPath: item.path)
     }
 
+    func times(of recording: Recording, camera: Camera) -> RecordingTimeMap? { items[Self.key(recording, camera)]?.times }
+
     /// Baixada quando ainda estava gravando: o arquivo do equipamento cresceu depois, e vale baixar de novo.
     func isPartial(_ recording: Recording, camera: Camera) -> Bool {
-        guard !recording.isPhoto, let item = items[Self.key(recording, camera)], file(of: recording, camera: camera) != nil else { return false }
+        grew(recording, camera: camera) && file(of: recording, camera: camera) != nil
+    }
+
+    /// O mesmo que `isPartial`, sem olhar o disco: para quem já sabe que o arquivo está no Mac.
+    func grew(_ recording: Recording, camera: Camera) -> Bool {
+        guard !recording.isPhoto, let item = items[Self.key(recording, camera)] else { return false }
         return recording.end.timeIntervalSince(item.end) > 2
     }
 
-    /// Nomes dos arquivos do dia que já estão no Mac (para o tom mais claro na linha do tempo).
+    /// Nomes dos arquivos do dia que já estão no Mac (para o tom mais claro na linha do tempo e o filtro "só baixados").
     func downloadedFiles(in recordings: [Recording], camera: Camera) -> Set<String> {
-        Set(recordings.filter { file(of: $0, camera: camera) != nil }.map(\.fileName))
+        if let known = names[camera.id], known.list == recordings { return known.files }
+        let files = Set(recordings.filter { file(of: $0, camera: camera) != nil }.map(\.fileName))
+        names[camera.id] = (recordings, files)
+        return files
+    }
+
+    /// Gravações do Mac num dia (o do início), montadas do que foi guardado ao baixar. `sizeKB` nil = o arquivo sumiu.
+    nonisolated static func recordings(from items: [Item], camera: Camera, day: Date, stream: Int, photos: Bool,
+                                       sizeKB: (Item) -> Int?) -> [Recording]
+    {
+        items.filter {
+            $0.cameraID == camera.id && ($0.stream ?? 0) == stream && ($0.photo ?? false) == photos
+                && Calendar.current.isDate($0.begin, inSameDayAs: day)
+        }
+        .compactMap { item in
+            sizeKB(item).map {
+                Recording(fileName: item.fileName, begin: item.begin, end: item.end, sizeKB: $0,
+                          channel: camera.channel - 1, stream: stream)
+            }
+        }
+        .sorted { ($0.begin, $0.fileName) < ($1.begin, $1.fileName) }
+    }
+
+    /// Os do Mac neste dia, só com arquivos que ainda existem. Cada busca passa por aqui e confere o disco de novo.
+    func recordings(camera: Camera, day: Date, stream: Int, photos: Bool) -> [Recording] {
+        names = [:]
+        return Self.recordings(from: Array(items.values), camera: camera, day: day, stream: stream, photos: photos) { item in
+            let attributes = try? FileManager.default.attributesOfItem(atPath: item.path)
+            return (attributes?[.size] as? Int).map { $0 / 1024 }
+        }
     }
 
     /// Dias do mês (1…31) com algum vídeo desta câmera baixado.
@@ -225,7 +267,7 @@ struct RecordingCalendar: View {
         } label: {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: Radius.small)
-                    .fill(isSelected ? Theme.accent
+                    .fill(isSelected ? Theme.accentFill
                           : saved ? Theme.success.opacity(0.28)
                           : recorded ? Theme.accent.opacity(0.18) : Color.clear)
                 RoundedRectangle(cornerRadius: Radius.small)

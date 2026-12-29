@@ -76,7 +76,7 @@ final class LocalRecorder: ObservableObject {
                 guard let session else { return }
                 session.queue.async { session.writer?.appendAudio(data, codec: codec) }
             })
-        AppLog.shared.add(.recording, "Gravação no Mac iniciada\(automatic ? " (automática)" : "")", device: camera.displayName)
+        AppLog.shared.add(.recording, automatic ? String(localized: "Gravação no Mac iniciada (automática)") : String(localized: "Gravação no Mac iniciada"), device: camera.displayName)
     }
 
     private func stop(_ id: Camera.ID, reason: String? = nil) {
@@ -86,7 +86,7 @@ final class LocalRecorder: ObservableObject {
         hub.stream(for: session.key).tap.set(video: nil, audio: nil)
         hub.release(session.key)
         session.queue.async { session.writer?.finish { _ in } }
-        AppLog.shared.add(.recording, reason ?? "Gravação no Mac parada", device: session.camera.displayName)
+        AppLog.shared.add(.recording, reason ?? String(localized: "Gravação no Mac parada"), device: session.camera.displayName)
     }
 
     func stopAll() {
@@ -170,9 +170,9 @@ final class LocalRecorder: ObservableObject {
         let prefs = AppPreferences.shared
         let folder = prefs.recordingFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Se a pasta não pôde ser criada (disco desligado), não vale o espaço da pasta de cima.
         func freeMB() -> Int {
-            let values = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            return Int((values?.volumeAvailableCapacityForImportantUsage ?? 0) / 1_048_576)
+            FileManager.default.fileExists(atPath: folder.path) ? DiskSpace.freeMB(at: folder) : 0
         }
         if freeMB() >= prefs.recordReserveMB { return true }
         guard prefs.recordOverwrite else { return false }
@@ -183,7 +183,7 @@ final class LocalRecorder: ObservableObject {
         let open = Set(sessions.values.compactMap(\.url))
         for file in files where !open.contains(file) {
             try? FileManager.default.removeItem(at: file)
-            AppLog.shared.add(.recording, "Gravação antiga apagada para liberar espaço: \(file.lastPathComponent)")
+            AppLog.shared.add(.recording, String(localized: "Gravação antiga apagada para liberar espaço: \(file.lastPathComponent)"))
             if freeMB() >= prefs.recordReserveMB { return true }
         }
         return freeMB() >= prefs.recordReserveMB

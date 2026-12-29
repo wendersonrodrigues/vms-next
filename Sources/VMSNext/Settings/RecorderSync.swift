@@ -145,7 +145,7 @@ final class RecorderSyncModel: ObservableObject {
         let insertAt = (list.lastIndex { $0.group == group }).map { $0 + 1 } ?? list.endIndex
         list.insert(contentsOf: added, at: insertAt)
         store.cameras = list
-        AppLog.shared.add(.config, String(format: "Canais do NVR atualizados pelo NVR: %d mudança(s)", chosen.count), device: group)
+        AppLog.shared.add(.config, String(localized: "Canais do NVR atualizados pelo NVR: \(chosen.count) mudança(s)"), device: group)
         changes = []
     }
 }

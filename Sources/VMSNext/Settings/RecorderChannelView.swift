@@ -10,6 +10,8 @@ struct RecorderChannelView<Content: View>: View {
     @ViewBuilder let content: (Camera) -> Content
 
     @EnvironmentObject private var store: CameraStore
+    /// Nome do equipamento, para o aviso de mudanças não salvas.
+    @Environment(\.settingsName) private var deviceName
     @StateObject private var selection = ChannelSelection()
 
     final class ChannelSelection: ObservableObject {
@@ -25,6 +27,7 @@ struct RecorderChannelView<Content: View>: View {
         VStack(spacing: 0) {
             picker
             content(camera(for: selection.channel))
+                .environment(\.settingsName, noticeName(selection.channel))
                 .id(selection.channel)
         }
         .task {
@@ -73,8 +76,14 @@ struct RecorderChannelView<Content: View>: View {
         return camera
     }
 
+    /// Nome do canal no aviso: o da câmera cadastrada ou "Canal 3" com o nome do equipamento.
+    private func noticeName(_ channel: Int) -> String? {
+        let known = store.cameras.first { $0.host == recorder.host && $0.group == recorder.group && $0.channel == channel }
+        return known?.displayName ?? deviceName.map { String(localized: "Canal \(channel) (\($0))") }
+    }
+
     private func name(_ channel: Int) -> String {
         let known = store.cameras.first { $0.host == recorder.host && $0.group == recorder.group && $0.channel == channel }
-        return known.map { "Canal \(channel) · \($0.name)" } ?? "Canal \(channel)"
+        return known.map { String(localized: "Canal \(channel) · \($0.name)") } ?? String(localized: "Canal \(channel)")
     }
 }

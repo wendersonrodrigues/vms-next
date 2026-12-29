@@ -4,7 +4,7 @@ import SwiftUI
 /// (General.AutoMaintain: AutoRebootDay, AutoRebootHour e AutoDeleteFilesDays), atualização on-line
 /// (NetWork.OnlineUpgrade) e cópia das configurações (ConfigBackup).
 @MainActor
-final class MaintenanceModel: ObservableObject {
+final class MaintenanceModel: SettingsDraft {
     static let days: [(value: String, label: String)] = [
         ("Never", String(localized: "Nunca")), ("Everyday", String(localized: "Todos os dias")),
         ("Sunday", String(localized: "Aos domingos")), ("Monday", String(localized: "Às segundas")), ("Tuesday", String(localized: "Às terças")),
@@ -45,6 +45,32 @@ final class MaintenanceModel: ObservableObject {
 
     let camera: Camera
     private var raw: Any?
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if ConfigValue.object(in: raw) != nil {
+            result["rebootDay"] = rebootDay
+            result["rebootHour"] = rebootHour
+            if hasAutoDelete { result["deleteDays"] = deleteDays }
+        }
+        if ConfigValue.object(in: upgradeRaw) != nil {
+            for flag in upgradeFlags { result["upgrade.\(flag.key)"] = flag.isOn }
+        }
+        return result
+    }
+    var configNames: Set<String> { ["General.AutoMaintain", "NetWork.OnlineUpgrade"] }
+    var busy: Bool { loading || saving || rebooting || backupBusy }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { (hasAutoMaintain || !upgradeFlags.isEmpty) && hasChanges }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        raw = [String: Any]()
+        hasAutoMaintain = true
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -60,6 +86,7 @@ final class MaintenanceModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -90,16 +117,18 @@ final class MaintenanceModel: ObservableObject {
                     return Flag(key: spec.key, title: spec.title, original: spec.original, detail: spec.detail, isOn: isOn)
                 }
             }
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    func save() async {
         saving = true
         error = nil
         notice = nil
         defer { saving = false }
+        let sent = values
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             if let raw, var config = ConfigValue.object(in: raw) {
@@ -121,6 +150,7 @@ final class MaintenanceModel: ObservableObject {
                 try await client.setConfig("NetWork.OnlineUpgrade", updated)
                 upgradeRaw = updated
             }
+            tracker.mark(sent)
             notice = String(localized: "Manutenção aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -156,22 +186,32 @@ final class MaintenanceModel: ObservableObject {
         }
     }
 
-    func runImport() async {
+    /// `written`: chamado depois de gravar a cópia no equipamento.
+    func runImport(written: () -> Void = {}) async {
         guard let pending = pendingImport else { return }
         backupBusy = true
         error = nil
         notice = nil
         defer { backupBusy = false; pendingImport = nil }
         do {
+            // Só lança antes de gravar (sem conexão); o que o equipamento recusa volta em `failed`.
             let result = try await ConfigBackup.restore(camera: camera, configs: pending.configs, includeNetwork: includeNetwork)
-            notice = String(localized: "\(result.applied) configurações restauradas.")
-            if !result.failed.isEmpty {
-                error = String(localized: "O equipamento recusou: \(result.failed.joined(separator: ", ")).")
-            }
+            written()
+            // `load()` limpa as mensagens: o resultado só entra depois dela.
             await load()
+            let message = Self.afterImport(applied: result.applied, failed: result.failed, loadError: error)
+            notice = message.notice
+            error = message.error
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// O que fica na tela depois de importar: a recusa do equipamento e o erro da releitura aparecem juntos.
+    nonisolated static func afterImport(applied: Int, failed: [String], loadError: String?) -> (notice: String, error: String?) {
+        let refusal = failed.isEmpty ? nil : String(localized: "O equipamento recusou: \(failed.joined(separator: ", ")).")
+        let errors = [refusal, loadError].compactMap { $0 }
+        return (String(localized: "\(applied) configurações restauradas."), errors.isEmpty ? nil : errors.joined(separator: "\n"))
     }
 
     /// Reinicia o equipamento. A conexão cai logo em seguida, então "fechou a conexão" também conta como sucesso.
@@ -202,6 +242,7 @@ final class MaintenanceModel: ObservableObject {
 struct MaintenanceView: View {
     let isRecorder: Bool
     @StateObject private var model: MaintenanceModel
+    @EnvironmentObject private var unsaved: UnsavedChanges
 
     init(camera: Camera, isRecorder: Bool) {
         self.isRecorder = isRecorder
@@ -226,8 +267,8 @@ struct MaintenanceView: View {
                             }
                             .disabled(model.rebooting)
                         } label: {
-                            FieldLabel("Reiniciar \(deviceWord)", original: "Reiniciar",
-                                       detail: String(localized: "Resolve travamentos. Durante 1 a 2 minutos não há vídeo nem gravação."))
+                            FieldLabel(String(localized: "Reiniciar \(deviceWord)"), original: "Reiniciar",
+                                       detail: String(localized: "Resolve travamentos. Durante 1 a 2 minutos não há vídeo nem gravação."), pinned: true)
                         }
                         if model.rebooting {
                             ProgressView().controlSize(.small)
@@ -255,7 +296,7 @@ struct MaintenanceView: View {
                                     FieldLabel(model.deleteDays == 0 ? String(localized: "Apagar gravações antigas: nunca")
                                                                      : String(localized: "Apagar gravações com mais de \(model.deleteDays) dias"),
                                                original: "Auto delete",
-                                               detail: String(localized: "Apaga sozinho as gravações mais velhas que esse número de dias. 0 = nunca (o disco cheio já sobrescreve as mais antigas)."))
+                                               detail: String(localized: "Apaga sozinho as gravações mais velhas que esse número de dias. 0 = nunca (o disco cheio já sobrescreve as mais antigas)."), pinned: true)
                                 }
                             }
                         } header: {
@@ -290,13 +331,11 @@ struct MaintenanceView: View {
                         .disabled(model.backupBusy)
                         Toggle(isOn: $model.includeNetwork) {
                             FieldLabel(String(localized: "Incluir a rede ao importar"),
-                                       detail: String(localized: "Restaura também IP, DNS e DHCP. Deixe desligado ao copiar para outro equipamento, para não repetir o IP."))
+                                       detail: String(localized: "Restaura também IP, DNS e DHCP. Deixe desligado ao copiar para outro equipamento, para não repetir o IP."), pinned: true)
                         }
                     } header: {
-                        Text("Cópia das configurações (Importar e exportar configuração)")
-                    } footer: {
-                        Text("Salva imagem, gravação, alarmes, sistema e rede de todos os canais num arquivo .json. Use antes de restaurar o padrão ou de trocar o equipamento.")
-                            .foregroundStyle(.secondary)
+                        SectionTitle("Cópia das configurações", original: "Importar e exportar configuração",
+                                     info: String(localized: "Salva imagem, gravação, alarmes, sistema e rede de todos os canais num arquivo .json. Use antes de restaurar o padrão ou de trocar o equipamento."))
                     }
 
                     if let error = model.error {
@@ -309,21 +348,7 @@ struct MaintenanceView: View {
             }
 
             Divider()
-            HStack {
-                if let notice = model.notice {
-                    Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success).lineLimit(2)
-                }
-                Spacer()
-                Button("Diagnóstico…") { Task { model.diagnosticText = await model.diagnostic() } }
-                    .disabled(model.loading || model.saving)
-                Button("Recarregar") { Task { await model.load() } }
-                    .keyboardShortcut("r")
-                    .disabled(model.loading || model.saving)
-                Button("Aplicar") { Task { await model.apply() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(model.loading || model.saving || (!model.hasAutoMaintain && model.upgradeFlags.isEmpty))
-            }
-            .padding(Space.m)
+            SettingsFooter(model)
         }
         .task { await model.load() }
         .confirmationDialog("Reiniciar \(deviceWord) agora?", isPresented: $model.confirmingReboot) {
@@ -335,15 +360,16 @@ struct MaintenanceView: View {
                 : String(localized: "A câmera fica sem vídeo e sem gravação por 1 a 2 minutos."))
         }
         .confirmationDialog("Restaurar esta cópia em \(deviceWord)?", isPresented: $model.confirmingImport) {
-            Button("Restaurar", role: .destructive) { Task { await model.runImport() } }
+            Button("Restaurar", role: .destructive) {
+                Task {
+                    await model.runImport { unsaved.changed(endpoint: DeviceMonitor.endpoint(of: model.camera), configs: nil) }
+                }
+            }
             Button("Cancelar", role: .cancel) { model.pendingImport = nil }
         } message: {
             let count = model.pendingImport?.configs.count ?? 0
             let origin = model.pendingImport?.model ?? ""
-            Text("\(count) configurações serão gravadas\(origin.isEmpty ? "" : " (cópia de um \(origin))"). \(model.includeNetwork ? "A rede também será restaurada." : "A rede não será alterada.")")
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
+            Text("\(count) configurações serão gravadas\(origin.isEmpty ? "" : String(localized: " (cópia de um \(origin))")). \(model.includeNetwork ? String(localized: "A rede também será restaurada.") : String(localized: "A rede não será alterada."))")
         }
     }
 }

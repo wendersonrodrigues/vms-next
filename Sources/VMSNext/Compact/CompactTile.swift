@@ -11,8 +11,10 @@ struct CompactTile: View {
     @StateObject private var lease: StreamLease
     @StateObject private var hover = HoverFlag()
     @StateObject private var zoom = DigitalZoom()
-    @StateObject private var fallback = SoundFallback()
     @ObservedObject private var focus = AudioFocus.shared
+    @ObservedObject private var talk = TalkSession.shared
+    /// A câmera aceita falar por ela (lido das capacidades). ObservableObject no lugar de @State.
+    @StateObject private var talkSupport = HoverFlag()
     @ObservedObject private var recorder = LocalRecorder.shared
     @ObservedObject private var settings = CompactSettings.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,7 +33,7 @@ struct CompactTile: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            Theme.stage
             // Clique expande (também com zoom, se não houve arrasto); roda amplia; com zoom, arrastar move a imagem.
             // Sem camada por cima do vídeo: assim a roda chega direto ao LayerHostView.
             VideoLayerView(layer: part == .bottom ? stream.mirrorLayer() : stream.displayLayer, crop: part,
@@ -84,10 +86,10 @@ struct CompactTile: View {
             start(force: first)
         }
         .onDisappear {
-            fallback.turnOff()
             LiveStreamHub.shared.release(lease.key)
+            if talk.cameraID == camera.id { talk.stop() }
         }
-        .onChange(of: stream.hasAudio) { if stream.hasAudio { fallback.sdGotAudio() } }
+        .task(id: camera.id) { talkSupport.on = await DeviceCapabilities.hasTalk(camera) }
         .onChange(of: store.passwordRevision) { start(force: true) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(camera.title(for: part))
@@ -97,22 +99,33 @@ struct CompactTile: View {
         .accessibilityAction(named: recorder.isRecording(camera) ? String(localized: "Parar gravação no Mac") : String(localized: "Gravar no Mac")) {
             recorder.toggle(camera)
         }
+        .accessibilityAction(named: talk.isTalking(camera) ? String(localized: "Parar de falar") : String(localized: "Falar pela câmera")) {
+            if talkSupport.on { talk.toggle(camera) }
+        }
         .accessibilityAction { onTap() }
     }
 
-    /// Selo de qualidade (a miniatura é sempre o stream leve) e botão de som no canto de baixo à direita.
-    /// Fica na hierarquia sempre (opacity 0 sem hover) para o som não soltar; aparece também com o som ligado.
+    /// Selo de qualidade (a miniatura é sempre o stream leve), microfone e som no canto de baixo à direita.
+    /// Fica na hierarquia sempre (opacity 0 sem hover) para o som não soltar; aparece também com o som ligado
+    /// ou falando. O microfone fica mais afastado do som para não ser tocado sem querer.
     private var audioBadge: some View {
         let on = focus.owner == stream.audioID
-        let visible = hover.on || on
+        let talking = talk.isTalking(camera)
+        let visible = hover.on || on || talking
         return HStack(spacing: Space.xs) {
             if hover.on {
                 Text(qualityText)
                     .font(.system(size: 10, weight: .bold)).monospacedDigit()
             }
-            SpeakerButton(id: stream.audioID, setAudio: setAudio, silent: fallback.isSilent(sd: stream))
-                .buttonStyle(.hover)
-                .font(.caption)
+            if talkSupport.on {
+                talkButton
+                    .padding(.trailing, Space.m)
+            }
+            if stream.hasAudio {
+                SpeakerButton(id: stream.audioID, setAudio: stream.setAudio, follow: camera.id)
+                    .buttonStyle(.hover)
+                    .font(.caption)
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, Space.s)
@@ -125,18 +138,28 @@ struct CompactTile: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// Falar pela câmera direto da miniatura (mesma lógica da câmera expandida): vermelho enquanto fala.
+    private var talkButton: some View {
+        let active = talk.isTalking(camera)
+        let failed: String? = { if case let .failed(message) = talk.status, talk.cameraID == camera.id { return message }; return nil }()
+        return Button {
+            talk.toggle(camera)
+        } label: {
+            if talk.status == .connecting, talk.cameraID == camera.id {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: active ? "mic.fill" : "mic")
+                    .foregroundStyle(active ? Color.red : (failed != nil ? Theme.warning : Color.white))
+            }
+        }
+        .buttonStyle(.hover)
+        .font(.caption)
+        .help(failed ?? (active ? String(localized: "Parar de falar") : String(localized: "Falar pela câmera: sua voz sai no alto-falante dela")))
+        .accessibilityLabel(active ? String(localized: "Parar de falar") : String(localized: "Falar pela câmera"))
+    }
+
     /// A miniatura é sempre o stream leve: o selo diz só a qualidade, sem a resolução.
     private var qualityText: String { "SD" }
-
-    /// Liga ou desliga o som do quadro; sem áudio no SD, puxa o do vídeo principal em segundo plano.
-    private func setAudio(_ on: Bool) {
-        stream.setAudio(on)
-        if on {
-            fallback.turnOn(sd: stream, camera: camera, name: camera.title(for: part), store: store)
-        } else {
-            fallback.turnOff()
-        }
-    }
 
     @ViewBuilder
     private var statusOverlay: some View {

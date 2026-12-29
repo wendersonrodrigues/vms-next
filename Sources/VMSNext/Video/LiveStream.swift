@@ -34,7 +34,8 @@ final class LiveStream: ObservableObject {
 
     /// Identifica este vídeo no AudioFocus (só um toca por vez).
     let audioID = UUID()
-    private let audio = AudioOutput()
+    /// Ao vivo: no máximo meio segundo de som na fila (atraso não acumula).
+    private let audio = AudioOutput(maxBacklog: 0.5)
     private let audioGate = AudioGate()
 
     let displayLayer = AVSampleBufferDisplayLayer()
@@ -49,7 +50,6 @@ final class LiveStream: ObservableObject {
         if let mirror { return mirror }
         let layer = AVSampleBufferDisplayLayer()
         layer.videoGravity = .resizeAspect
-        layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         mirror = layer
         fanout.add(layer.sampleBufferRenderer)
         return layer
@@ -69,7 +69,6 @@ final class LiveStream: ObservableObject {
 
     init() {
         displayLayer.videoGravity = .resizeAspect
-        displayLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
         fanout.add(displayLayer.sampleBufferRenderer)
     }
 
@@ -307,9 +306,7 @@ final class SizeReporter: @unchecked Sendable {
     }
 
     func report(_ sample: CMSampleBuffer) {
-        guard let format = CMSampleBufferGetFormatDescription(sample) else { return }
-        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        let size = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
+        guard let size = sample.videoSize else { return }
         lock.lock()
         let changed = size != last
         last = size
@@ -366,6 +363,12 @@ final class RendererFanout: @unchecked Sendable {
         lock.unlock()
     }
 
+    func remove(_ renderer: AVSampleBufferVideoRenderer) {
+        lock.lock()
+        renderers.removeAll { $0 === renderer }
+        lock.unlock()
+    }
+
     func setObserver(_ id: UUID, _ handler: ((CMSampleBuffer) -> Void)?) {
         lock.lock()
         observers[id] = handler
@@ -384,11 +387,12 @@ final class RendererFanout: @unchecked Sendable {
         }
     }
 
-    func flush() {
+    /// `keepImage`: a última imagem continua na tela (salto numa gravação).
+    func flush(keepImage: Bool = false) {
         lock.lock()
         let list = renderers
         lock.unlock()
-        list.forEach { $0.flush(removingDisplayedImage: true, completionHandler: nil) }
+        list.forEach { $0.flush(removingDisplayedImage: !keepImage, completionHandler: nil) }
     }
 }
 

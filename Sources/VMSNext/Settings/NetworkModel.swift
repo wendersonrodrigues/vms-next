@@ -3,13 +3,12 @@ import Foundation
 /// "Rede": NetWork.NetCommon (IP, máscara, gateway, portas), NetWork.NetDHCP e NetWork.NetDNS.
 /// Os endereços IPv4 vêm como hex little-endian: "0x0A00A8C0" = 192.168.0.10.
 @MainActor
-final class NetworkModel: ObservableObject {
+final class NetworkModel: SettingsDraft {
     @Published private(set) var loading = false
     @Published private(set) var saving = false
     @Published private(set) var error: String?
     @Published private(set) var notice: String?
     @Published var diagnosticText: String?
-    @Published var confirmingAddressChange = false
 
     /// Só libera a edição quando o IP decodificado bate com o IP usado para conectar,
     /// garantindo que a leitura do formato está certa antes de gravar algo.
@@ -58,6 +57,7 @@ final class NetworkModel: ObservableObject {
     private var wifiRaw: [String: Any]?
     private var onvifRaw: [String: Any]?
     private var loaded: (dhcp: Bool, ip: String) = (false, "")
+    private var tracker = ChangeTracker()
 
     private let commonName = "NetWork.NetCommon"
     private let dhcpName = "NetWork.NetDHCP"
@@ -72,6 +72,66 @@ final class NetworkModel: ObservableObject {
 
     /// Mudanças que podem deixar a câmera inacessível pedem confirmação.
     var changesAddress: Bool { dhcp != loaded.dhcp || ip != loaded.ip }
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        var result: [String: AnyHashable] = [:]
+        if dnsRaw != nil, hasDNS {
+            for (key, value) in [("dns1", dns1), ("dns2", dns2)] {
+                let written = value.isEmpty ? "0.0.0.0" : value
+                result[key] = Self.ipToHex(written) ?? written
+            }
+        }
+        if onvifRaw != nil {
+            if let onvifPort { result["onvifPort"] = onvifPort }
+            if let onvifProtect { result["onvifProtect"] = onvifProtect }
+        }
+        if dhcpRaw != nil, hasDHCP { result["dhcp"] = dhcp }
+        if commonRaw != nil {
+            result["httpPort"] = httpPort
+            if let highSpeedDownload { result["highSpeedDownload"] = highSpeedDownload }
+            if let transferPlan { result["transferPlan"] = transferPlan }
+            if !dhcp {
+                for (key, value) in [("ip", ip), ("mask", mask), ("gateway", gateway)] {
+                    result[key] = Self.ipToHex(value) ?? value
+                }
+            }
+        }
+        return result
+    }
+    var configNames: Set<String> { [commonName, dhcpName, dnsName, onvifName] }
+    var busy: Bool { loading || saving }
+    /// Preenchido só quando a última gravação mudou o endereço.
+    private(set) var importantNotice: String?
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { decodingVerified && hasChanges }
+    /// Só quando a tela é editável: sem isso não há o que corrigir.
+    var blockReason: String? { decodingVerified && !saving ? validationError : nil }
+
+    var savePrompt: SavePrompt? {
+        guard changesAddress else { return nil }
+        return SavePrompt(
+            title: String(localized: "Mudar o endereço da câmera?"),
+            message: dhcp
+                ? String(localized: "A câmera vai pedir um IP ao roteador e sair de \(camera.host). Você vai precisar descobrir o novo IP (no roteador ou no iCSee) para voltar a acessá-la.")
+                : String(localized: "A câmera vai passar a responder em \(ip). Se o endereço estiver fora da sua rede, ela só volta pelo iCSee ou por reset de fábrica."),
+            button: String(localized: "Mudar endereço"), destructive: true)
+    }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        commonRaw = [:]
+        dhcpRaw = [["Interface": "eth0"]]
+        dnsRaw = [:]
+        hasDHCP = true
+        hasDNS = true
+        decodingVerified = true
+        ip = camera.host
+        mask = "255.255.255.0"
+        gateway = "192.0.2.1"
+        loaded = (dhcp, ip)
+        tracker.mark(values)
+    }
 
     var validationError: String? {
         if !dhcp {
@@ -95,6 +155,8 @@ final class NetworkModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        importantNotice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -104,12 +166,13 @@ final class NetworkModel: ObservableObject {
             wifiRaw = ConfigValue.object(in: try await optional(client, wifiName))
             onvifRaw = ConfigValue.object(in: try await optional(client, onvifName))
             read()
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    func save() async {
         if let validationError {
             error = validationError
             return
@@ -117,11 +180,13 @@ final class NetworkModel: ObservableObject {
         saving = true
         error = nil
         notice = nil
+        importantNotice = nil
         defer { saving = false }
 
         let oldIP = loaded.ip
         let newIP = ip
         let addressChanged = changesAddress
+        let sent = values
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
 
@@ -175,10 +240,12 @@ final class NetworkModel: ObservableObject {
                 } else {
                     notice = String(localized: "DHCP ativado. A câmera vai receber um IP do roteador; atualize o endereço no app quando souber qual é.")
                 }
+                importantNotice = notice
             } else {
                 notice = String(localized: "Configurações de rede aplicadas.")
             }
             loaded = (dhcp, ip)
+            tracker.mark(sent)
         } catch {
             self.error = error.localizedDescription
         }
@@ -248,7 +315,7 @@ final class NetworkModel: ObservableObject {
         // Pelo Wi-Fi, mexer no IP do cabo não derruba a conexão atual.
         decodingVerified = ip == camera.host || connectedByWifi
         if !decodingVerified {
-            error = String(localized: "O IP lido (\(ip.isEmpty ? ")vazioString(localized: " : ip)) não bate com o endereço usado (\(camera.host)). A edição fica bloqueada por segurança; use \"Diagnóstico…\" e me envie o resultado.")
+            error = String(localized: "O IP lido (\(ip.isEmpty ? String(localized: "vazio") : ip)) não bate com o endereço usado (\(camera.host)). A edição fica bloqueada por segurança; use \"Diagnóstico…\" e me envie o resultado.")
         }
     }
 

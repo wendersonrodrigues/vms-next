@@ -20,7 +20,7 @@ final class VersionModel: ObservableObject {
     }
 
     /// Campos conhecidos, na ordem em que aparecem; os demais vêm depois com o nome original.
-    private static let labels: [(key: String, label: String)] = [
+    static let labels: [(key: String, label: String)] = [
         ("HardWare", String(localized: "Modelo")),
         ("SoftWareVersion", "Firmware"),
         ("BuildTime", String(localized: "Data do firmware")),
@@ -126,7 +126,7 @@ struct VersionView: View {
                     Task { await model.scan() }
                 }
                 .disabled(model.scanProgress != nil)
-                .help("Pede ao equipamento todas as configurações que o VMS antigo conhece e mostra quais ele tem. Só leitura; leva cerca de um minuto.")
+                .help("Pede ao equipamento todas as configurações conhecidas e mostra quais ele tem. Só leitura; leva cerca de um minuto.")
                 Button("Capacidades…") {
                     Task { capabilitiesText = await DeviceCapabilities.diagnostic(camera: model.camera) }
                 }
@@ -144,7 +144,7 @@ struct VersionView: View {
         }
         .task { await model.load() }
         .sheet(isPresented: Binding(get: { capabilitiesText != nil }, set: { if !$0 { capabilitiesText = nil } })) {
-            DiagnosticSheet(text: capabilitiesText ?? "")
+            DiagnosticSheet(text: capabilitiesText ?? "").sheetControls()
         }
     }
 

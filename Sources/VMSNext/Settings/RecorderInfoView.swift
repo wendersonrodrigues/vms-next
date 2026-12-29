@@ -138,7 +138,7 @@ final class RecorderInfoModel: ObservableObject {
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             try await client.setConfig("NetWork.RemoteDeviceV3", list)
-            AppLog.shared.add(.config, String(format: "Canal D%02d do NVR desativado (%@)", info.channel, info.name),
+            AppLog.shared.add(.config, String(localized: "Canal D\(String(format: "%02d", info.channel)) do NVR desativado (\(info.name))"),
                               device: camera.group ?? camera.host)
             remoteRaw = list
             notice = String(format: String(localized: "Canal D%02d desativado no NVR."), info.channel)
@@ -212,7 +212,7 @@ final class RecorderInfoModel: ObservableObject {
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
             try await client.setConfig("NetWork.RemoteDeviceV3", list)
-            AppLog.shared.add(.config, String(format: "Canal D%02d do NVR: %@ (%@)", edit.index + 1, edit.name, edit.ip),
+            AppLog.shared.add(.config, String(localized: "Canal D\(String(format: "%02d", edit.index + 1)) do NVR: \(edit.name) (\(edit.ip))"),
                               device: camera.group ?? camera.host)
             remoteRaw = list
             editing = nil
@@ -348,7 +348,7 @@ final class RecorderInfoModel: ObservableObject {
             let enabled = Self.bool(dict["Enable"])
             return Row(cells: [
                 String(format: "D%02d", index + 1),
-                enabled ? "Sim" : String(localized: "Não"),
+                enabled ? String(localized: "Sim") : String(localized: "Não"),
                 decoder.flatMap { Self.text(Self.first($0, ["ConfName", "Name"])).nonEmpty } ?? (decoder == nil ? String(localized: "Não configurado") : "—"),
                 Self.text(decoder?["DevType"]).nonEmpty ?? "—",
                 decoder.flatMap { Self.text($0["IPAddress"]).nonEmpty ?? NetworkModel.hexToIP($0["Address"]) } ?? "—",
@@ -386,7 +386,7 @@ final class RecorderInfoModel: ObservableObject {
             }
             let inUse = index == current
             return Row(cells: [
-                "Modo \(index + 1)",
+                String(localized: "Modo \(index + 1)"),
                 cameras.isEmpty ? "—" : cameras.joined(separator: ", "),
                 ConfigValue.int(mode["DigitalCapPlay"]).map(String.init) ?? "—",
                 inUse ? String(localized: "Em uso") : "—",
@@ -432,7 +432,7 @@ final class RecorderInfoModel: ObservableObject {
         guard !value.isEmpty else { return "—" }
         // "principal/extra", com 0x0 quando a câmera não informou o vídeo extra.
         return value.split(whereSeparator: { $0 == "/" || $0 == "|" }).map { part in
-            part == "0x0" || part.lowercased() == "unknown" ? "Desconhecida" : String(part)
+            part == "0x0" || part.lowercased() == "unknown" ? String(localized: "Desconhecida") : String(part)
         }.joined(separator: " / ")
     }
 
@@ -442,10 +442,10 @@ final class RecorderInfoModel: ObservableObject {
         if let dict = item as? [String: Any] { raw = text(dict["TimeSyn"] ?? dict.values.first) } else { raw = text(item) }
         // Nomes da lista "Sincronizar" do VMS antigo (Aux. Off, Fuso horário, Horário local).
         switch raw {
-        case "T&Z": return "Fuso horário (horário e fuso do NVR)"
-        case "UTC": return "Fuso horário (UTC)"
-        case "Local", "LocalTime": return "Horário local"
-        case "Off", "OFF", "Close": return "Desligado (Aux. Off)"
+        case "T&Z": return String(localized: "Fuso horário (horário e fuso do NVR)")
+        case "UTC": return String(localized: "Fuso horário (UTC)")
+        case "Local", "LocalTime": return String(localized: "Horário local")
+        case "Off", "OFF", "Close": return String(localized: "Desligado (Aux. Off)")
         default: return raw.nonEmpty ?? "—"
         }
     }
@@ -478,7 +478,7 @@ struct RecorderInfoView: View {
                                       systemImage: "arrow.triangle.2.circlepath")
                                 Spacer()
                                 Button("Sincronizar…") { syncing = true }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(.appProminent)
                             }
                         }
                     }
@@ -512,7 +512,7 @@ struct RecorderInfoView: View {
                                 }
                             }
                         } footer: {
-                            Text(model.category == .digitalChannels ? String(localized: "Em cada canal: + põe uma câmera, a engrenagem troca a câmera ou os dados de acesso e o X tira a câmera do NVR. Depois de mudar o NVR, use \"Sincronizar lista do app…\".") : String(localized: "Só leitura. Para mudar o modo do NVR, use o VMS antigo: uma troca errada para a gravação de todos os canais."))
+                            Text(model.category == .digitalChannels ? String(localized: "Em cada canal: + põe uma câmera, a engrenagem troca a câmera ou os dados de acesso e o X tira a câmera do NVR. Depois de mudar o NVR, use \"Sincronizar lista do app…\".") : String(localized: "Só leitura. Para mudar o modo do NVR, use o menu dele: uma troca errada para a gravação de todos os canais."))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -547,9 +547,9 @@ struct RecorderInfoView: View {
             .padding(Space.m)
         }
         .task { await model.load() }
-        .sheet(item: $model.editing) { _ in editSheet }
+        .sheet(item: $model.editing) { _ in editSheet.sheetControls() }
         .sheet(isPresented: $syncing, onDismiss: { model.checkSync(store: store) }) {
-            RecorderSyncSheet(group: model.camera.group ?? "")
+            RecorderSyncSheet(group: model.camera.group ?? "").sheetControls()
         }
         .onChange(of: model.loading) { _, loading in if !loading { model.checkSync(store: store) } }
         .onChange(of: model.notice) { model.checkSync(store: store) }
@@ -563,7 +563,7 @@ struct RecorderInfoView: View {
             Text(String(format: String(localized: "O canal \"%@\" fica desativado: o NVR para de mostrar e gravar essa câmera. As gravações que já existem continuam no disco."), info.name))
         }
         .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
+            DiagnosticSheet(text: model.diagnosticText ?? "").sheetControls()
         }
     }
 }
@@ -602,8 +602,8 @@ extension RecorderInfoView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(String(format: String(localized: "Canal D%02d do NVR"), edit.index + 1)).font(.headline)
                 Form {
-                    Toggle("Canal ativo (Habilitar)", isOn: binding.enabled)
-                    TextField("Nome (Nome cfg)", text: binding.name)
+                    Toggle(SectionTitle.split(String(localized: "Canal ativo (Habilitar)")).name, isOn: binding.enabled)
+                    TextField(SectionTitle.split(String(localized: "Nome (Nome cfg)")).name, text: binding.name)
                     Picker("Tipo de dispositivo", selection: binding.devType) {
                         ForEach(RecorderInfoModel.devTypes + (RecorderInfoModel.devTypes.contains(edit.devType) ? [] : [edit.devType]), id: \.self) { Text($0).tag($0) }
                     }
@@ -619,11 +619,14 @@ extension RecorderInfoView {
                     TextField("Nome de usuário", text: binding.user)
                     SecureField("Senha (deixe vazio para manter a atual)", text: binding.password)
                     if let found = model.found, !found.isEmpty {
-                        Menu("Usar uma câmera encontrada no Procurar") {
+                        Menu {
                             ForEach(found) { item in
                                 Button("\(item.name) · \(item.ip):\(item.port)") { model.use(item) }
                             }
+                        } label: {
+                            MenuLabel(title: String(localized: "Usar uma câmera encontrada no Procurar"))
                         }
+                        .menuIndicator(.hidden)
                     }
                 }
                 .formStyle(.grouped)
@@ -707,10 +710,8 @@ extension RecorderInfoView {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
             }
         } header: {
-            Text("Procurar câmeras na rede do NVR (Procurar)")
-        } footer: {
-            Text("O NVR procura sozinho, inclusive nas portas PoE dele, por isso aparecem endereços que o Mac não enxerga.")
-                .foregroundStyle(.secondary)
+            SectionTitle("Procurar câmeras na rede do NVR", original: "Procurar",
+                         info: String(localized: "O NVR procura sozinho, inclusive nas portas PoE dele, por isso aparecem endereços que o Mac não enxerga."))
         }
     }
 }

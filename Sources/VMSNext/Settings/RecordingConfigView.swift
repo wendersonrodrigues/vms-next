@@ -41,7 +41,7 @@ struct ScheduleKind {
 }
 
 @MainActor
-final class RecordingConfigModel: ObservableObject {
+final class RecordingConfigModel: SettingsDraft {
 
     @Published private(set) var loading = false
     @Published private(set) var saving = false
@@ -64,6 +64,35 @@ final class RecordingConfigModel: ObservableObject {
     private var raw: Any?
     private var sectionsPerDay = 6
     private var name: String
+
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        guard let record = ConfigValue.object(in: raw) else { return [:] }
+        var result: [String: AnyHashable] = ["mode": mode, "slots": slots]
+        if let key = kind.packetKey, record[key] != nil { result["packet"] = packetMinutes }
+        if record[kind.preKey] != nil { result["preRecord"] = preRecordSeconds }
+        if hasRedundancy { result["redundancy"] = redundancy }
+        return result
+    }
+    var configNames: Set<String> { [name] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { loaded && hasChanges }
+    var blockReason: String? { validationError }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        let record: [String: Any] = [
+            kind.modeKey: kind.scheduledMode, "PacketLength": 60, kind.preKey: 5,
+            "TimeSection": Array(repeating: Array(repeating: "0 00:00:00-24:00:00", count: 6), count: 7),
+            "Mask": Array(repeating: Array(repeating: "0x00000000", count: 6), count: 7),
+        ]
+        raw = record
+        read(record)
+        tracker.mark(values)
+    }
 
     init(camera: Camera, kind: ScheduleKind = .recording) {
         self.camera = camera
@@ -90,6 +119,7 @@ final class RecordingConfigModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -107,32 +137,38 @@ final class RecordingConfigModel: ObservableObject {
                 error = String(localized: "Este equipamento não tem configuração de \(kind.title) para o canal \(camera.channel).")
                 return
             }
-            mode = record[kind.modeKey] as? String ?? kind.scheduledMode
-            if let key = kind.packetKey, let value = ConfigValue.int(record[key]) {
-                hasPacket = true
-                packetMinutes = value
-            }
-            preRecordSeconds = ConfigValue.int(record[kind.preKey]) ?? 0
-            if let value = record["Redundancy"] as? Bool {
-                hasRedundancy = true
-                redundancy = value
-            }
-            let sections = record["TimeSection"] as? [[String]] ?? []
-            let masks = record["Mask"] as? [[Any]] ?? []
-            sectionsPerDay = sections.first?.count ?? 6
-            slots = ScheduleCodec.decode(sections: sections, masks: masks)
-            loaded = true
+            read(record)
+            tracker.mark(values)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func apply() async {
+    private func read(_ record: [String: Any]) {
+        mode = record[kind.modeKey] as? String ?? kind.scheduledMode
+        if let key = kind.packetKey, let value = ConfigValue.int(record[key]) {
+            hasPacket = true
+            packetMinutes = value
+        }
+        preRecordSeconds = ConfigValue.int(record[kind.preKey]) ?? 0
+        if let value = record["Redundancy"] as? Bool {
+            hasRedundancy = true
+            redundancy = value
+        }
+        let sections = record["TimeSection"] as? [[String]] ?? []
+        let masks = record["Mask"] as? [[Any]] ?? []
+        sectionsPerDay = sections.first?.count ?? 6
+        slots = ScheduleCodec.decode(sections: sections, masks: masks)
+        loaded = true
+    }
+
+    func save() async {
         if let validationError {
             error = validationError
             return
         }
         guard let raw, var record = ConfigValue.object(in: raw) else { return }
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -159,6 +195,7 @@ final class RecordingConfigModel: ObservableObject {
                 error = String(localized: "O equipamento aceitou o comando mas manteve o modo \(applied).")
                 return
             }
+            tracker.mark(sent)
             notice = String(localized: "Configuração de \(kind.title) aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -192,12 +229,12 @@ struct RecordingConfigView: View {
                 Form {
                     if model.loaded {
                         Section(model.kind.title.capitalized) {
-                            Picker(selection: $model.mode) {
-                                ForEach(model.modeOptions, id: \.value) { Text($0.label).tag($0.value) }
+                            LabeledContent {
+                                Segments(String(localized: "Modo"), selection: $model.mode,
+                                         model.modeOptions.map { Segment($0.value, $0.label) })
                             } label: {
                                 FieldLabel(String(localized: "Modo"), detail: String(localized: "Por agenda segue o quadro abaixo; Sempre ignora o quadro; Desligado não faz nada."))
                             }
-                            .pickerStyle(.segmented)
                             if model.hasPacket {
                                 Stepper(value: $model.packetMinutes, in: 1 ... 120) {
                                     FieldLabel(String(localized: "Tamanho de cada arquivo: \(model.packetMinutes) min"), original: "Tamanho do pacote",
@@ -221,17 +258,14 @@ struct RecordingConfigView: View {
                                              presets: [(String(localized: "Dia inteiro: só detecção + alarme"), 6)])
                             } header: {
                                 HStack {
-                                    Text("Agenda semanal")
+                                    SectionTitle("Agenda semanal", info: String(localized: "Clique e arraste nas faixas para marcar ou desmarcar meia hora. Botão direito no nome do dia para copiar, preencher ou limpar."))
                                     Spacer()
                                     ScheduleLegend(rows: ScheduleRow.recording)
                                 }
-                            } footer: {
-                                Text("Clique e arraste nas faixas para marcar ou desmarcar meia hora. Botão direito no nome do dia para copiar, preencher ou limpar.")
-                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
-                    if let message = model.error ?? model.validationError {
+                    if let message = model.error {
                         Section {
                             Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                         }
@@ -241,14 +275,8 @@ struct RecordingConfigView: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: !model.loaded || model.validationError != nil,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
+            SettingsFooter(model)
         }
         .task { await model.load() }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
-        }
     }
 }

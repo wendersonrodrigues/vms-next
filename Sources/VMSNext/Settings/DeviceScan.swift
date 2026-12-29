@@ -127,7 +127,7 @@ enum DeviceScan {
         for (index, name) in requests.enumerated() {
             onProgress(index + 1, requests.count)
             if client == nil || client?.isClosed == true { client = try? await DeviceSessions.shared.client(for: camera) }
-            guard let client else { refused.append(name + " (sem conexão)"); continue }
+            guard let client else { refused.append(name + String(localized: " (sem conexão)")); continue }
             do {
                 let response = try await client.command(code: 1042, name: name, payload: nil, timeout: 4)
                 if let value = response[name], !(value is NSNull) { answered.append((name, value)) } else { refused.append(name) }

@@ -26,6 +26,7 @@ final class TalkSession: ObservableObject {
     private var engine: AVAudioEngine?
     private var format: [String: Any] = [:]
     private var pending: [UInt8] = []
+    private var turn = TalkTurn()
 
     /// Bloco enviado: 320 amostras = 40 ms a 8 kHz.
     private static let chunk = 320
@@ -33,19 +34,30 @@ final class TalkSession: ObservableObject {
     func isTalking(_ camera: Camera) -> Bool { cameraID == camera.id && status != .idle }
 
     func toggle(_ camera: Camera) {
-        if cameraID == camera.id, status != .idle { stop() } else { Task { await start(camera) } }
+        if cameraID == camera.id, status != .idle { stop() } else { start(camera) }
     }
 
-    func start(_ camera: Camera) async {
+    /// O pedido começa a valer já no clique, antes da primeira espera: um `stop()` logo depois o cancela.
+    func start(_ camera: Camera) {
         stop()
+        let request = turn.begin()
         cameraID = camera.id
         status = .connecting
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
+        Task { await open(camera, request) }
+    }
+
+    /// Depois de cada espera, confere se o pedido ainda vale. Quem perdeu a vez só sai: o `stop()` já fechou a
+    /// conexão dele e avisou a câmera, e o estado agora é de outra conversa.
+    private func open(_ camera: Camera, _ request: TalkTurn.Request) async {
+        let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+        guard turn.isCurrent(request) else { return }
+        guard allowed else {
             status = .failed(String(localized: "Sem acesso ao microfone. Libere o VMS Next em Ajustes do Sistema → Privacidade e Segurança → Microfone."))
             return
         }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
+            guard turn.isCurrent(request) else { return }
             self.client = client
             // Formato que a própria câmera informa (TalkAudioFormat); padrão G.711 lei A, 8 kHz.
             var format: [String: Any] = ["EncodeType": "G711_ALAW", "BitRate": 128, "SampleRate": 8000, "SampleBit": 16]
@@ -54,16 +66,21 @@ final class TalkSession: ObservableObject {
                 for key in ["BitRate", "SampleRate", "SampleBit"] { if let value = first[key] { format[key] = value } }
                 if let types = first["EncodeType"] as? [String], let type = types.first { format["EncodeType"] = type }
             }
+            guard turn.isCurrent(request) else { return }
             self.format = format
             let media = DVRIPMediaConnection(host: camera.host, port: camera.dvripPort, kind: .talk)
             self.media = media
             try await media.claim(session: client.sessionValue, sessionString: client.sessionString,
                                   parameters: ["AudioFormat": format])
+            guard turn.isCurrent(request) else { return }
+            turn.startSent()
             try await client.command(code: 1430, name: "OPTalk", payload: ["Action": "Start", "AudioFormat": format])
+            guard turn.isCurrent(request) else { return }
             try startMicrophone()
             status = .talking
-            AppLog.shared.add(.device, "Conversa iniciada", device: camera.displayName)
+            AppLog.shared.add(.device, String(localized: "Conversa iniciada"), device: camera.displayName)
         } catch {
+            guard turn.isCurrent(request) else { return }
             let message = error.localizedDescription
             stop()
             cameraID = camera.id
@@ -75,11 +92,13 @@ final class TalkSession: ObservableObject {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        if let client, status == .talking {
+        let cameraStarted = turn.end()
+        if let client, cameraStarted {
             let format = format
             Task { _ = try? await client.command(code: 1430, name: "OPTalk", payload: ["Action": "Stop", "AudioFormat": format]) }
         }
-        media?.close()
+        // `abort`, e não `close`: solta também quem ainda espera o Claim.
+        media?.abort {}
         media = nil
         client = nil
         pending.removeAll()

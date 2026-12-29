@@ -5,7 +5,7 @@ import SwiftUI
 /// 1 = Tempo de captura (horários fixos em TriggerSnap: triggerTime "0000-00-00 HH:MM:SS" + Email/FTP/Storage),
 /// 2 = Fechar.
 @MainActor
-final class SnapConfigModel: ObservableObject {
+final class SnapConfigModel: SettingsDraft {
     enum Availability {
         case unknown
         case available
@@ -46,6 +46,37 @@ final class SnapConfigModel: ObservableObject {
     let camera: Camera
     private var raw: Any?
     private var name: String { "Snap.SnapConfig.[\(camera.channel - 1)]" }
+
+    private var tracker = ChangeTracker()
+
+    /// O que o Salvar grava, na forma gravada.
+    var values: [String: AnyHashable] {
+        guard ConfigValue.object(in: raw) != nil else { return [:] }
+        var result: [String: AnyHashable] = ["snapType": snapType]
+        if snapType == 0 {
+            for destination in destinations { result["interval.\(destination.key)"] = destination.enabled ? destination.seconds : 0 }
+        }
+        if snapType == 1 {
+            result["triggers"] = triggers.map { trigger in
+                "\(Self.normalizedTime(trigger.time) ?? trigger.time) \(trigger.email) \(trigger.ftp) \(trigger.storage)"
+            }
+        }
+        return result
+    }
+    var configNames: Set<String> { [name] }
+    var busy: Bool { loading || saving }
+    var hasChanges: Bool { tracker.differs(values) }
+    var canSave: Bool { availability == .available && raw != nil && hasChanges }
+    var blockReason: String? { validationError }
+
+    /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
+    func markLoaded() {
+        let config: [String: Any] = ["SnapType": 0, "IntervalSnap": ["EmailTime": 0, "FTPTime": 0, "StorageTime": 40]]
+        raw = config
+        availability = .available
+        read(config)
+        tracker.mark(values)
+    }
 
     init(camera: Camera) {
         self.camera = camera
@@ -93,6 +124,7 @@ final class SnapConfigModel: ObservableObject {
         loading = true
         error = nil
         notice = nil
+        tracker.clear()
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
@@ -102,19 +134,8 @@ final class SnapConfigModel: ObservableObject {
                 return
             }
             availability = .available
-            snapType = ConfigValue.int(config["SnapType"]) ?? 2
-            let interval = config["IntervalSnap"] as? [String: Any] ?? [:]
-            destinations = [("EmailTime", "E-mail"), ("FTPTime", "FTP"), ("StorageTime", String(localized: "Disco"))].map { key, label in
-                let seconds = ConfigValue.int(interval[key]) ?? 0
-                return Destination(key: key, label: label, enabled: seconds > 0, seconds: seconds > 0 ? seconds : Self.defaultSeconds)
-            }
-            triggers = (config["TriggerSnap"] as? [[String: Any]] ?? []).map { item in
-                let stamp = item["triggerTime"] as? String ?? ""
-                return Trigger(time: String(stamp.split(separator: " ").last ?? "00:00:00"),
-                               email: item["Email"] as? Bool ?? false,
-                               ftp: item["FTP"] as? Bool ?? false,
-                               storage: item["Storage"] as? Bool ?? false)
-            }
+            read(config)
+            tracker.mark(values)
         } catch DVRIPError.device(607) {
             availability = .unsupported
         } catch {
@@ -123,12 +144,29 @@ final class SnapConfigModel: ObservableObject {
         }
     }
 
-    func apply() async {
+    private func read(_ config: [String: Any]) {
+        snapType = ConfigValue.int(config["SnapType"]) ?? 2
+        let interval = config["IntervalSnap"] as? [String: Any] ?? [:]
+        destinations = [("EmailTime", "E-mail"), ("FTPTime", "FTP"), ("StorageTime", String(localized: "Disco"))].map { key, label in
+            let seconds = ConfigValue.int(interval[key]) ?? 0
+            return Destination(key: key, label: label, enabled: seconds > 0, seconds: seconds > 0 ? seconds : Self.defaultSeconds)
+        }
+        triggers = (config["TriggerSnap"] as? [[String: Any]] ?? []).map { item in
+            let stamp = item["triggerTime"] as? String ?? ""
+            return Trigger(time: String(stamp.split(separator: " ").last ?? "00:00:00"),
+                           email: item["Email"] as? Bool ?? false,
+                           ftp: item["FTP"] as? Bool ?? false,
+                           storage: item["Storage"] as? Bool ?? false)
+        }
+    }
+
+    func save() async {
         if let validationError {
             error = validationError
             return
         }
         guard let raw, var config = ConfigValue.object(in: raw) else { return }
+        let sent = values
         saving = true
         error = nil
         notice = nil
@@ -157,6 +195,7 @@ final class SnapConfigModel: ObservableObject {
                 error = String(localized: "O equipamento aceitou o comando mas manteve o modo anterior.")
                 return
             }
+            tracker.mark(sent)
             notice = String(localized: "Configuração de foto aplicada.")
         } catch {
             self.error = error.localizedDescription
@@ -205,12 +244,12 @@ private struct SnapConfigForm: View {
             } else {
                 Form {
                     Section("Foto") {
-                        Picker(selection: $model.snapType) {
-                            ForEach(SnapConfigModel.types, id: \.value) { Text($0.label).tag($0.value) }
+                        LabeledContent {
+                            Segments(String(localized: "Modo"), selection: $model.snapType,
+                                     SnapConfigModel.types.map { Segment($0.value, $0.label) })
                         } label: {
                             FieldLabel(String(localized: "Modo"), detail: String(localized: "Intervalo tira fotos repetidamente; Tempo de captura tira nos horários da lista; Fechar desliga."))
                         }
-                        .pickerStyle(.segmented)
                     }
 
                     if model.snapType == 0 {
@@ -231,10 +270,8 @@ private struct SnapConfigForm: View {
                                 }
                             }
                         } header: {
-                            Text("Intervalo")
-                        } footer: {
-                            Text("Uma foto a cada intervalo, para cada destino marcado.")
-                                .foregroundStyle(.secondary)
+                            SectionTitle("Intervalo",
+                                         info: String(localized: "Uma foto a cada intervalo, para cada destino marcado."))
                         }
                     }
 
@@ -284,14 +321,12 @@ private struct SnapConfigForm: View {
                                 Label("Adicionar horário", systemImage: "plus")
                             }
                         } header: {
-                            Text("Tempo de captura")
-                        } footer: {
-                            Text("Uma foto por dia em cada horário (HH:MM:SS), enviada aos destinos marcados.")
-                                .foregroundStyle(.secondary)
+                            SectionTitle("Tempo de captura",
+                                         info: String(localized: "Uma foto por dia em cada horário (HH:MM:SS), enviada aos destinos marcados."))
                         }
                     }
 
-                    if let message = model.error ?? model.validationError {
+                    if let message = model.error {
                         Section {
                             Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                         }
@@ -301,13 +336,7 @@ private struct SnapConfigForm: View {
             }
 
             Divider()
-            SettingsFooter(notice: model.notice, busy: model.loading || model.saving, applyDisabled: model.validationError != nil,
-                           onDiagnostic: { model.diagnosticText = await model.diagnostic() },
-                           onReload: { await model.load() },
-                           onApply: { Task { await model.apply() } })
-        }
-        .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
-            DiagnosticSheet(text: model.diagnosticText ?? "")
+            SettingsFooter(model)
         }
     }
 }
