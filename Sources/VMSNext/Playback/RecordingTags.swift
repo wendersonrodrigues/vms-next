@@ -257,7 +257,7 @@ struct RecordingTagsPopover: View {
         VStack(alignment: .leading, spacing: Space.m) {
             if let current {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text("Este vídeo").font(.headline)
+                    Text("Este vídeo").font(AppFont.heading)
                     HStack(spacing: Space.xs) {
                         Circle().fill(current.kind.color).frame(width: 8, height: 8)
                         Text("\(current.kind.label) · \(timeRange(current.begin, current.end))")
@@ -283,7 +283,7 @@ struct RecordingTagsPopover: View {
                 }
             } else {
                 Text("Toque um vídeo para colocar tags nele.")
-                    .font(.callout)
+                    .font(AppFont.body)
                     .foregroundStyle(.secondary)
             }
 
@@ -304,7 +304,7 @@ struct RecordingTagsPopover: View {
             }
 
             Divider()
-            Text("Tags").font(.subheadline.weight(.semibold))
+            Text("Tags").font(AppFont.heading)
             if matches.isEmpty {
                 Text(tags.allTags.isEmpty ? String(localized: "Nenhuma tag criada ainda.")
                                           : String(localized: "Nenhuma tag com esse nome."))
@@ -428,7 +428,7 @@ struct RecordingTagsPopover: View {
                 }
                 .help("Voltar")
                 .accessibilityLabel("Voltar")
-                Label(tag, systemImage: "tag.fill").font(.headline).foregroundStyle(Theme.accent)
+                Label(tag, systemImage: "tag.fill").font(AppFont.heading).foregroundStyle(Theme.accent)
                 Spacer()
                 Text("\(list.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }

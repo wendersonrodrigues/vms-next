@@ -22,7 +22,7 @@ struct PTZPanel: View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.s) {
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right").foregroundStyle(Theme.accent)
-                Text("PTZ · \(camera.displayName)").font(.headline).lineLimit(1)
+                Text("PTZ · \(camera.displayName)").font(AppFont.heading).lineLimit(1)
                 Spacer(minLength: 0)
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
@@ -95,7 +95,7 @@ struct PTZPanel: View {
     /// Linha com o nome à esquerda numa coluna fixa e os controles à direita.
     private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: Space.xs) {
-            Text(title).font(.callout).frame(width: labelWidth, alignment: .leading)
+            Text(title).font(AppFont.body).frame(width: labelWidth, alignment: .leading)
             content()
         }
     }
@@ -170,7 +170,7 @@ struct PTZPanel: View {
     /// Janelinha "editar ronda" do VMS antigo: preset, tempo parado nele e adicionar/remover/limpar.
     private var tourEditor: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text("Ronda \(ptz.tour)").font(.headline)
+            Text("Ronda \(ptz.tour)").font(AppFont.heading)
             Grid(alignment: .leading, horizontalSpacing: Space.m, verticalSpacing: Space.s) {
                 GridRow {
                     Text("Preset")

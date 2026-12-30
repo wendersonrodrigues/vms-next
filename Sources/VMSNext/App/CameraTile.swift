@@ -55,8 +55,16 @@ struct CameraTile: View {
 
     var body: some View {
         videoArea
-            .overlay(alignment: .bottom) { caption }
-            .background(Theme.stage)
+            .overlay {
+                GeometryReader { proxy in
+                    let margins = MosaicRules.margins(size: proxy.size, video: stream.videoSize, part: part)
+                    caption
+                        .padding(.horizontal, margins.width)
+                        .padding(.bottom, margins.height)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                }
+            }
+            .background(Theme.canvas)
             .overlay(alignment: .top) {
                 if let text = notice.text { LiveNoticeBox(text: text) }
             }

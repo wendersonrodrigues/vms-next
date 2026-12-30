@@ -484,8 +484,9 @@ struct RecorderInfoView: View {
                     }
                     if !model.details.isEmpty {
                         Section {
-                            ForEach(Array(model.details.enumerated()), id: \.offset) { _, item in
-                                LabeledContent(item.label, value: item.value)
+                            FieldPairs(Array(model.details.indices), twoFrom: CompactLayout.longPair,
+                                       wide: { CompactInfo.isLong(model.details[$0].value) }) { index in
+                                CompactInfo(model.details[index].label, value: model.details[index].value)
                             }
                         }
                     }
@@ -525,12 +526,18 @@ struct RecorderInfoView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
             Divider()
-            HStack {
+            HStack(spacing: Space.s) {
+                FooterTools(disabled: model.loading) {
+                    Task { model.diagnosticText = await model.diagnostic() }
+                } reload: {
+                    Task { await model.load() }
+                }
                 if let notice = model.notice {
                     Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 if model.category == .digitalChannels, model.camera.group != nil {
@@ -538,13 +545,9 @@ struct RecorderInfoView: View {
                         .help("Compara os canais do app com as câmeras do NVR e adiciona, remove ou renomeia o que mudou")
                         .disabled(model.loading)
                 }
-                Button("Diagnóstico…") { Task { model.diagnosticText = await model.diagnostic() } }
-                    .disabled(model.loading)
-                Button("Recarregar") { Task { await model.load() } }
-                    .keyboardShortcut("r")
-                    .disabled(model.loading)
             }
             .padding(Space.m)
+            .pageColumn()
         }
         .task { await model.load() }
         .sheet(item: $model.editing) { _ in editSheet.sheetControls() }
@@ -600,24 +603,33 @@ extension RecorderInfoView {
         if let edit = model.editing {
             let binding = Binding(get: { model.editing ?? edit }, set: { model.editing = $0 })
             VStack(alignment: .leading, spacing: 12) {
-                Text(String(format: String(localized: "Canal D%02d do NVR"), edit.index + 1)).font(.headline)
+                Text(String(format: String(localized: "Canal D%02d do NVR"), edit.index + 1)).font(AppFont.heading)
                 Form {
-                    Toggle(SectionTitle.split(String(localized: "Canal ativo (Habilitar)")).name, isOn: binding.enabled)
-                    TextField(SectionTitle.split(String(localized: "Nome (Nome cfg)")).name, text: binding.name)
-                    Picker("Tipo de dispositivo", selection: binding.devType) {
-                        ForEach(RecorderInfoModel.devTypes + (RecorderInfoModel.devTypes.contains(edit.devType) ? [] : [edit.devType]), id: \.self) { Text($0).tag($0) }
+                    FieldPair {
+                        CompactToggle(SectionTitle.split(String(localized: "Canal ativo (Habilitar)")).name, isOn: binding.enabled)
+                    } second: {
+                        CompactTextField(SectionTitle.split(String(localized: "Nome (Nome cfg)")).name, text: binding.name)
                     }
-                    Picker("Protocolo", selection: binding.protocolName) {
-                        ForEach(RecorderInfoModel.channelProtocols, id: \.value) { Text($0.label).tag($0.value) }
-                        if !RecorderInfoModel.channelProtocols.contains(where: { $0.value == edit.protocolName }) {
-                            Text(edit.protocolName).tag(edit.protocolName)
+                    FieldPair {
+                        CompactPicker(String(localized: "Tipo de dispositivo"), selection: binding.devType) {
+                            ForEach(RecorderInfoModel.devTypes + (RecorderInfoModel.devTypes.contains(edit.devType) ? [] : [edit.devType]), id: \.self) { Text($0).tag($0) }
+                        }
+                    } second: {
+                        CompactPicker(String(localized: "Protocolo"), selection: binding.protocolName) {
+                            ForEach(RecorderInfoModel.channelProtocols, id: \.value) { Text($0.label).tag($0.value) }
+                            if !RecorderInfoModel.channelProtocols.contains(where: { $0.value == edit.protocolName }) {
+                                Text(edit.protocolName).tag(edit.protocolName)
+                            }
                         }
                     }
-                    Stepper("Canal remoto: \(binding.wrappedValue.remoteChannel)", value: binding.remoteChannel, in: 1 ... 64)
-                    TextField("Endereço IP", text: binding.ip)
-                    TextField("Porta", value: binding.port, format: .number.grouping(.never))
-                    TextField("Nome de usuário", text: binding.user)
-                    SecureField("Senha (deixe vazio para manter a atual)", text: binding.password)
+                    FieldPair {
+                        NumberBox(String(localized: "Canal remoto"), value: binding.remoteChannel, in: 1 ... 64)
+                    } second: {
+                        NumberBox(String(localized: "Porta"), value: binding.port, in: 1 ... 65535)
+                    }
+                    CompactTextField(String(localized: "Endereço IP"), text: binding.ip, monospaced: true)
+                    CompactTextField(String(localized: "Nome de usuário"), text: binding.user)
+                    CompactTextField(String(localized: "Senha (deixe vazio para manter a atual)"), text: binding.password, secret: true)
                     if let found = model.found, !found.isEmpty {
                         Menu {
                             ForEach(found) { item in
@@ -652,6 +664,8 @@ extension RecorderInfoView {
                     }
                         .keyboardShortcut(.cancelAction)
                     Button(model.confirmingSave ? String(localized: "Confirmar e gravar") : String(localized: "Gravar no NVR")) {
+                        // O clique não tira o foco da caixa: fecha antes, para gravar o que está à vista.
+                        NumberEntry.commit()
                         if model.confirmingSave {
                             model.confirmingSave = false
                             Task { await model.saveEdit() }
@@ -664,7 +678,8 @@ extension RecorderInfoView {
                 }
             }
             .padding(Space.xl)
-            .frame(width: 480)
+            // Largura em que os ajustes curtos ainda ficam dois a dois.
+            .frame(width: 560)
             .onChange(of: model.editing?.ip) { model.confirmingSave = false }
         }
     }

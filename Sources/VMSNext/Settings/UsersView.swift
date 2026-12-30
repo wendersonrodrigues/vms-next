@@ -369,7 +369,7 @@ struct UsersView: View {
                             ForEach(model.groups) { group in
                                 DisclosureGroup {
                                     ForEach(UsersModel.describe(group.authorities), id: \.self) { item in
-                                        Label(item, systemImage: "checkmark").font(.callout)
+                                        Label(item, systemImage: "checkmark").font(AppFont.body)
                                     }
                                 } label: {
                                     HStack {
@@ -407,22 +407,24 @@ struct UsersView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
-            HStack {
+            HStack(spacing: Space.s) {
+                FooterTools(disabled: model.loading || model.saving) {
+                    Task { model.diagnosticText = await model.diagnostic() }
+                } reload: {
+                    Task { await model.load() }
+                }
                 if let notice = model.notice {
                     Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Diagnóstico…") { Task { model.diagnosticText = await model.diagnostic() } }
-                    .disabled(model.loading || model.saving)
-                Button("Recarregar") { Task { await model.load() } }
-                    .keyboardShortcut("r")
-                    .disabled(model.loading || model.saving)
             }
             .padding(Space.m)
+            .pageColumn()
         }
         .task { await model.load() }
         .sheet(item: $model.editing) { account in
@@ -462,17 +464,16 @@ struct UsersView: View {
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Adicionar usuário").font(.headline)
+            Text("Adicionar usuário").font(AppFont.heading)
             Form {
-                TextField("Nome de usuário", text: $model.newName)
-                SecureField("Senha", text: $model.newUserPassword)
-                SecureField("Confirmar senha", text: $model.newUserConfirmation)
-                Picker(selection: $model.newGroup) {
+                CompactTextField(String(localized: "Nome de usuário"), text: $model.newName)
+                CompactTextField(String(localized: "Senha"), text: $model.newUserPassword, secret: true)
+                CompactTextField(String(localized: "Confirmar senha"), text: $model.newUserConfirmation, secret: true)
+                CompactPicker(String(localized: "Grupo"), selection: $model.newGroup,
+                              detail: String(localized: "Usuário comum só vê ao vivo e gravações; administrador pode mudar tudo.")) {
                     ForEach(model.groups) { Text(groupLabel($0.name)).tag($0.name) }
-                } label: {
-                    FieldLabel(String(localized: "Grupo"), detail: String(localized: "Usuário comum só vê ao vivo e gravações; administrador pode mudar tudo."))
                 }
-                TextField("Descrição (opcional)", text: $model.newMemo)
+                CompactTextField(String(localized: "Descrição (opcional)"), text: $model.newMemo)
             }
             .formStyle(.grouped)
             if let error = model.formError {
@@ -493,15 +494,14 @@ struct UsersView: View {
 
     private var addGroupSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Adicionar grupo").font(.headline)
+            Text("Adicionar grupo").font(AppFont.heading)
             Form {
-                TextField("Nome do grupo", text: $model.newGroupName)
-                Picker(selection: $model.groupTemplate) {
+                CompactTextField(String(localized: "Nome do grupo"), text: $model.newGroupName)
+                CompactPicker(String(localized: "Começar com as permissões de"), selection: $model.groupTemplate,
+                              detail: String(localized: "O grupo novo recebe as mesmas permissões deste grupo.")) {
                     ForEach(model.groups) { Text(groupLabel($0.name)).tag($0.name) }
-                } label: {
-                    FieldLabel(String(localized: "Começar com as permissões de"), detail: String(localized: "O grupo novo recebe as mesmas permissões deste grupo."))
                 }
-                TextField("Descrição (opcional)", text: $model.newGroupMemo)
+                CompactTextField(String(localized: "Descrição (opcional)"), text: $model.newGroupMemo)
             }
             .formStyle(.grouped)
             if let error = model.formError {
@@ -522,11 +522,11 @@ struct UsersView: View {
 
     private func passwordSheet(_ account: UsersModel.Account) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Trocar a senha de \(account.name)").font(.headline)
+            Text("Trocar a senha de \(account.name)").font(AppFont.heading)
             Form {
-                SecureField("Senha atual", text: $model.oldPassword)
-                SecureField("Senha nova", text: $model.newPassword)
-                SecureField("Confirmar senha nova", text: $model.confirmation)
+                CompactTextField(String(localized: "Senha atual"), text: $model.oldPassword, secret: true)
+                CompactTextField(String(localized: "Senha nova"), text: $model.newPassword, secret: true)
+                CompactTextField(String(localized: "Confirmar senha nova"), text: $model.confirmation, secret: true)
             }
             .formStyle(.grouped)
             if account.name == model.appAccount {

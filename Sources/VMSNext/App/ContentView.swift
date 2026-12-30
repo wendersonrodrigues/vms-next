@@ -21,7 +21,7 @@ struct ContentView: View {
             }
             NavigationSplitView(columnVisibility: columnVisibility) {
                 CameraListView(ui: ui, actions: listActions)
-                    .navigationSplitViewColumnWidth(min: 230, ideal: 250, max: 360)
+                    .navigationSplitViewColumnWidth(min: 200, ideal: 216, max: 360)
                     // O botão do sistema dá lugar ao nosso, ao lado dos botões da janela.
                     .toolbar(removing: .sidebarToggle)
             } detail: {

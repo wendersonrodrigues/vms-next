@@ -25,6 +25,7 @@ struct LogsView: View {
                     DatePicker("De", selection: $model.from)
                     DatePicker(String(localized: "até"), selection: $model.to)
                 }
+                .datePickerStyle(.field)
                 .fixedSize()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +74,7 @@ struct LogsView: View {
             .padding(.bottom, Space.m)
             Divider()
             if let message = model.message, model.tab == .device {
-                Text(message).font(.callout).foregroundStyle(.secondary).padding(Space.s)
+                Text(message).font(AppFont.body).foregroundStyle(.secondary).padding(Space.s)
             }
             Table(rows) {
                 TableColumn(String(localized: "Horário")) { Text($0.time).monospacedDigit() }

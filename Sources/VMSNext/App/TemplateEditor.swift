@@ -19,10 +19,11 @@ struct TemplateEditor: View {
                 .frame(width: 200)
             Divider()
             VStack(alignment: .leading, spacing: 12) {
-                TextField("Nome do modelo", text: $draft.name)
-                HStack(spacing: 16) {
-                    Stepper("Colunas: \(draft.columns)", value: Binding(get: { draft.columns }, set: { draft.resize(columns: $0, rows: draft.rows) }), in: 1 ... 6)
-                    Stepper("Linhas: \(draft.rows)", value: Binding(get: { draft.rows }, set: { draft.resize(columns: draft.columns, rows: $0) }), in: 1 ... 6)
+                CompactTextField(String(localized: "Nome do modelo"), text: $draft.name, wide: true)
+                FieldPair {
+                    gridPicker(String(localized: "Colunas"), Binding(get: { draft.columns }, set: { draft.resize(columns: $0, rows: draft.rows) }))
+                } second: {
+                    gridPicker(String(localized: "Linhas"), Binding(get: { draft.rows }, set: { draft.resize(columns: draft.columns, rows: $0) }))
                 }
                 Text("Clique nos quadros para selecionar e use \"Juntar\" para formar um quadro maior (a seleção precisa formar um retângulo). \"Separar\" desfaz.")
                     .font(.caption)
@@ -52,6 +53,13 @@ struct TemplateEditor: View {
             .padding(Space.l)
         }
         .frame(width: 760, height: 520)
+    }
+
+    /// De 1 a 6. Escolher o mesmo número não pode refazer a grade, que desfaria os quadros juntados.
+    private func gridPicker(_ title: String, _ value: Binding<Int>) -> some View {
+        CompactPicker(title, selection: Binding(get: { value.wrappedValue }, set: { if $0 != value.wrappedValue { value.wrappedValue = $0 } })) {
+            ForEach(1 ... 6, id: \.self) { Text("\($0)").tag($0) }
+        }
     }
 
     private var savedList: some View {
@@ -96,7 +104,7 @@ struct TemplateEditor: View {
                     Button { draft.toggle(index) } label: {
                         RoundedRectangle(cornerRadius: Radius.small)
                             .fill(selected ? Theme.accent.opacity(0.45) : Color.primary.opacity(0.12))
-                            .overlay(Text("\(index + 1)").font(.headline).foregroundStyle(.secondary))
+                            .overlay(Text("\(index + 1)").font(AppFont.heading).foregroundStyle(.secondary))
                             .overlay(RoundedRectangle(cornerRadius: Radius.small).stroke(selected ? Theme.accent : .clear, lineWidth: 2))
                             .contentShape(Rectangle())
                     }

@@ -25,7 +25,7 @@ struct LoginView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("VMS Next").font(.title.weight(.bold))
                     Text(settingUp ? String(localized: "Primeiro acesso") : String(localized: "Entre para ver as suas câmeras"))
-                        .font(.callout)
+                        .font(AppFont.body)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()

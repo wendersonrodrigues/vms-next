@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "Câmeras agora": um quadro por câmera, com a última imagem dela. Só esta parte observa as miniaturas.
+/// "Câmeras agora": um quadro por câmera (dois na dividida, como na lista), com a última imagem dela. Só esta parte observa as miniaturas.
 struct HomeCameras: View {
     let onOpenLive: (SidebarItem) -> Void
 
@@ -23,11 +23,12 @@ struct HomeCameras: View {
             }
             .controlSize(.small)
         } content: {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: Space.m)], spacing: Space.m) {
-                ForEach(ThumbnailQueue.cameras(from: store.cameras)) { camera in
-                    HomeCameraTile(camera: camera, thumbnail: thumbnails.items[camera.id],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: Space.m)], spacing: Space.m) {
+                ForEach(HomeRules.tiles(ThumbnailQueue.cameras(from: store.cameras)), id: \.self) { tile in
+                    let camera = tile.camera
+                    HomeCameraTile(camera: camera, part: tile.part, thumbnail: thumbnails.items[camera.id],
                                    recording: recorder.isRecording(camera)) {
-                        onOpenLive(.camera(camera.id))
+                        onOpenLive(tile.part == .full ? .camera(camera.id) : .part(camera.id, tile.part))
                     }
                 }
             }
@@ -37,18 +38,20 @@ struct HomeCameras: View {
 
 private struct HomeCameraTile: View {
     let camera: Camera
+    let part: SplitPart
     let thumbnail: Thumbnail?
     let recording: Bool
     let action: () -> Void
 
     @Environment(\.calendar) private var calendar
+    private var title: String { camera.title(for: part) }
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: Space.xs) {
                 picture
                 HStack(spacing: Space.s) {
-                    Text(camera.displayName).font(.body.weight(.medium)).lineLimit(1)
+                    Text(title).font(AppFont.body.weight(.medium)).lineLimit(1)
                     Spacer(minLength: 0)
                     if recording {
                         Text("Gravando no Mac").font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -57,18 +60,18 @@ private struct HomeCameraTile: View {
                 }
             }
         }
-        .buttonStyle(.hover)
-        .help(String(localized: "Ver \(camera.displayName) ao vivo"))
+        .buttonStyle(.hoverZoom)
+        .help(String(localized: "Ver \(title) ao vivo"))
         .accessibilityValue(recording ? String(localized: "Gravando no Mac") : "")
     }
 
-    /// Sempre 16:9: imagem de outra proporção aparece inteira, sobre o fundo dos vídeos.
+    /// Sempre 16:9: imagem de outra proporção aparece inteira, sobre o fundo dos vídeos ao vivo.
     private var picture: some View {
-        Theme.stage
+        Theme.canvas
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay {
                 if let image = thumbnail?.image {
-                    Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+                    ThumbnailImage(image: image, part: part).accessibilityHidden(true)
                 }
             }
             .overlay { TimelineView(.everyMinute) { context in state(now: context.date) } }
@@ -89,7 +92,7 @@ private struct HomeCameraTile: View {
         if let problem {
             VStack(spacing: Space.xs) {
                 Image(systemName: problem == .noAnswer ? "wifi.slash" : "lock.fill").font(.title2)
-                Text(HomeRules.problemText(problem)).font(.headline)
+                Text(HomeRules.problemText(problem)).font(AppFont.heading)
                 if let note { Text(note).font(.caption) }
             }
             .foregroundStyle(.white)
@@ -100,7 +103,7 @@ private struct HomeCameraTile: View {
                 CameraGlyph(size: 28)
                 Text("Carregando…").font(.caption)
             }
-            .foregroundStyle(.white.opacity(0.7))
+            .foregroundStyle(.secondary)
         } else if let note {
             Text(note)
                 .font(.caption)
@@ -110,5 +113,31 @@ private struct HomeCameraTile: View {
                 .padding(Space.s)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
+    }
+}
+
+/// A imagem inteira ou, na câmera dividida, só a metade do quadro.
+struct ThumbnailImage: View {
+    let image: NSImage
+    let part: SplitPart
+
+    var body: some View {
+        GeometryReader { proxy in
+            let shown = Self.size(of: image.size, part: part, in: proxy.size)
+            Image(nsImage: image)
+                .resizable()
+                .frame(width: shown.width, height: part == .full ? shown.height : shown.height * 2)
+                .frame(width: shown.width, height: shown.height, alignment: part == .bottom ? .bottom : .top)
+                .clipped()
+                .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    /// Tamanho do que aparece, sem deformar nem cortar.
+    static func size(of image: CGSize, part: SplitPart, in box: CGSize) -> CGSize {
+        guard image.width > 0, image.height > 0 else { return box }
+        let height = part == .full ? image.height : image.height / 2
+        let scale = min(box.width / image.width, box.height / height)
+        return CGSize(width: image.width * scale, height: height * scale)
     }
 }

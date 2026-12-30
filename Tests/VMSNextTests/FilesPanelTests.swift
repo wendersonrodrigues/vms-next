@@ -63,10 +63,10 @@ import Testing
         #expect(DownloadLine.text([.finished, .running, .waiting, .waiting, .waiting]) == "Baixando 1 de 5")
         #expect(DownloadLine.text([.running, .running, .waiting, .waiting, .waiting]) == "Baixando 2 de 5")
         // Cancelados e falhos não contam no total.
-        #expect(DownloadLine.text([.running, .cancelled, .failed("x")]) == "Baixando 1 de 1")
+        #expect(DownloadLine.text([.running, .cancelled, .failed(.cut)]) == "Baixando 1 de 1")
         #expect(DownloadLine.text([.finished, .finished]) == "Downloads concluídos")
-        #expect(DownloadLine.text([.finished, .failed("x")]) == "1 download falhou")
-        #expect(DownloadLine.text([.failed("x"), .failed("y")]) == "2 downloads falharam")
+        #expect(DownloadLine.text([.finished, .failed(.cut)]) == "1 download falhou")
+        #expect(DownloadLine.text([.failed(.cut), .failed(.stalled)]) == "2 downloads falharam")
         #expect(DownloadLine.text([.cancelled]) == "Downloads cancelados")
     }
 

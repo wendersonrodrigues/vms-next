@@ -45,6 +45,11 @@ enum HomeRules {
 
     // MARK: - Câmeras
 
+    /// Os quadros do Início: a câmera dividida entra com os dois dela, na ordem da lista.
+    static func tiles(_ cameras: [Camera]) -> [GridTile] {
+        cameras.flatMap { camera in (camera.split?.parts ?? [.full]).map { GridTile(camera: camera, part: $0) } }
+    }
+
     /// "6 câmeras e 1 NVR"; a parte que for zero não aparece.
     static func counts(cameras: Int, recorders: Int) -> String {
         let first = cameras == 0 ? nil : (cameras == 1 ? String(localized: "1 câmera") : String(localized: "\(cameras) câmeras"))

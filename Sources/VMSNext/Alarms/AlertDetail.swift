@@ -149,7 +149,7 @@ struct AlertDetail: View {
                     }
                     if let note = event.note {
                         VStack(alignment: .leading, spacing: Space.xxs) {
-                            Text("Nota").font(.headline)
+                            Text("Nota").font(AppFont.heading)
                             Text(note).textSelection(.enabled)
                         }
                         .padding(Space.m)
@@ -166,7 +166,7 @@ struct AlertDetail: View {
 
     private var navigation: some View {
         HStack(spacing: Space.s) {
-            Text(event.title).font(.title3.weight(.semibold)).lineLimit(2)
+            Text(event.title).font(AppFont.title).lineLimit(2)
             Spacer(minLength: 0)
             Text("\(index + 1) de \(visible.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             step(-1, "chevron.left", String(localized: "Alerta mais novo"))
@@ -200,7 +200,7 @@ struct AlertDetail: View {
                  event.severityOverride == nil ? String(localized: "\(event.severity.label), automática")
                                                : String(localized: "\(event.severity.label), escolhida à mão"))
         }
-        .font(.callout)
+        .font(AppFont.body)
     }
 
     private var cameraText: String {
@@ -295,9 +295,9 @@ struct AlertNoteEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text("Nota do alerta").font(.headline)
+            Text("Nota do alerta").font(AppFont.heading)
             TextEditor(text: $draft.text)
-                .font(.body)
+                .font(AppFont.body)
                 .scrollContentBackground(.hidden)
                 .frame(width: 320, height: 110)
                 .background(Theme.control, in: RoundedRectangle(cornerRadius: Radius.small))
@@ -339,7 +339,7 @@ struct AlarmPhotoViewer: View {
                 let name = camera?.displayName ?? event.cameraName
                 HStack(spacing: Space.s) {
                     VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(event.title).font(.headline)
+                        Text(event.title).font(AppFont.heading)
                         Text("\(name) · \(AppPreferences.shared.dayFormat.timeText(event.date))")
                             .font(.caption).foregroundStyle(.secondary)
                     }

@@ -53,6 +53,7 @@ struct LiveScreen: View {
             .onChange(of: ViewTemplate.builtIns.count + layouts.custom.count + (mosaic.arranged ? 3 : 2), initial: true) { _, count in
                 fit.measure(templates: count)
             }
+            .onChange(of: mosaic.arranged, initial: true) { _, arranged in fit.measure(order: arranged) }
     }
 
     /// Câmera em tela única; nil no mosaico.
@@ -68,7 +69,7 @@ struct LiveScreen: View {
                 .navigationTitle(mosaic.title)
                 .toolbar {
                     MosaicToolbar(ui: ui, pageCount: mosaic.pageCount, context: mosaic.context, narrow: fit.narrow,
-                                  hasOrder: mosaic.arranged)
+                                  drawer: fit.drawer, hasPages: fit.hasPages, hasOrder: fit.hasOrder)
                 }
         }
     }

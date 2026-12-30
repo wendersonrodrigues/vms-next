@@ -92,7 +92,7 @@ final class DayCoversHolder: ObservableObject {
         save: { RecordingPreviews.shared.save($0, recording: $1, camera: $2) },
         busy: { [weak self] camera in
             Self.busy(camera, playing: self?.player?.camera, usesDevice: self?.player?.usesDevice == true,
-                      jobs: DownloadQueue.shared.jobs.map { ($0.device, $0.state) })
+                      jobs: DownloadQueue.shared.turns.map { ($0.device, $0.state) })
         },
         pause: { try? await Task.sleep(for: .seconds(1)) }))
 

@@ -168,7 +168,7 @@ struct ScheduleGrid: View {
                     Menu {
                         dayMenu(day)
                     } label: {
-                        Text(ScheduleCodec.dayNames[day]).font(.callout)
+                        Text(ScheduleCodec.dayNames[day]).font(AppFont.body)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -226,7 +226,12 @@ struct ScheduleGrid: View {
     private func draw(_ context: GraphicsContext, cell: CGFloat) {
         for hour in 0 ... 24 {
             let x = labelWidth + CGFloat(hour * 2) * cell
-            context.draw(Text("\(hour)").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x, y: 7))
+            // O último termina na borda: centrado, metade dele ficaria fora do desenho. Apertado, o 23 encostaria nele
+            // e fica só com o risco.
+            if hour != 23 || cell * 2 >= 20 {
+                context.draw(Text("\(hour)").font(.caption2).foregroundStyle(.secondary), at: CGPoint(x: x, y: 7),
+                             anchor: hour == 24 ? .trailing : .center)
+            }
             var tick = Path()
             tick.move(to: CGPoint(x: x, y: rulerHeight - 7))
             tick.addLine(to: CGPoint(x: x, y: rulerHeight - 2))

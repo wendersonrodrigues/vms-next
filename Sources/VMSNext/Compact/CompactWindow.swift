@@ -262,7 +262,7 @@ struct CompactColumnView: View {
     private func headerButton(_ symbol: String, help: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.heading)
                 .foregroundStyle(.white.opacity(on ? 1 : 0.7))
                 .frame(width: 28, height: 24)
         }
@@ -289,7 +289,7 @@ struct CompactColumnView: View {
             Button("Abrir o app completo") { backToFull() }
         } label: {
             Image(systemName: "gearshape")
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.heading)
                 .foregroundStyle(.white.opacity(0.7))
                 .frame(width: 28, height: 24)
         }

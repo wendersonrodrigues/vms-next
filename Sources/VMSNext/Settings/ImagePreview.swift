@@ -127,15 +127,13 @@ final class ImagePreviewModel: ObservableObject {
     }
 }
 
-/// A foto da câmera no alto da tela Imagem, com os ajustes aplicados na hora. Sem foto, a ilustração.
+/// A foto da câmera na tela Imagem, com os ajustes aplicados na hora. Sem foto, a ilustração no mesmo tamanho.
 struct ImagePreview: View {
     @ObservedObject var preview: ImagePreviewModel
     let name: String
     let edited: ImageSettings
     /// Como a câmera fica à noite: em cores (luz branca) ou em preto e branco (infravermelho).
     let nightInColor: Bool
-    /// O espaço da tela Imagem.
-    let available: CGSize
 
     var body: some View {
         VStack(spacing: Space.xs) {
@@ -148,12 +146,14 @@ struct ImagePreview: View {
                 Toggle("Simular a noite", isOn: $preview.night)
                     .toggleStyle(.checkbox)
                     .font(.caption)
+                    // No formulário a marca iria para a outra ponta da linha.
+                    .fixedSize()
             } else if preview.problem == nil {
                 box { ProgressView().controlSize(.small).environment(\.colorScheme, .dark) }
             } else {
                 SettingPreview(brightness: Double(edited.brightness), contrast: Double(edited.contrast),
                                saturation: Double(edited.saturation), hue: Double(edited.hue),
-                               mirror: edited.mirror, flip: edited.flip)
+                               mirror: edited.mirror, flip: edited.flip, maxWidth: PhotoLayout.side)
             }
             if let problem = preview.problem {
                 HStack(spacing: Space.s) {
@@ -165,19 +165,14 @@ struct ImagePreview: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Space.l)
-        .padding(.vertical, Space.s)
     }
 
-    /// 16:9, até 440 de largura e 30% da altura.
+    /// 16:9, na largura que a linha der à foto. O mesmo tamanho enquanto carrega, para nada pular.
     private func box(@ViewBuilder _ content: () -> some View) -> some View {
-        let width = max(min(440, available.width - 2 * Space.l, available.height * 0.3 * 16 / 9), 0)
-        return ZStack {
-            Theme.stage
-            content()
-        }
-        .frame(width: width, height: width * 9 / 16)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.control))
+        Theme.stage
+            .overlay { content() }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.control))
     }
 
     /// A imagem inteira (a câmera dividida não é recortada).
@@ -201,5 +196,63 @@ struct ImagePreview: View {
             .accessibilityElement()
             .accessibilityLabel("Prévia da imagem de \(name)")
             .accessibilityAddTraits(.isImage)
+    }
+}
+
+/// A foto à esquerda dos ajustes; sem lugar para eles, em cima e centralizada.
+struct PhotoLayout: Layout {
+    static let side: CGFloat = 300
+    /// Com a janela larga, a foto cresce junto.
+    static let largeSide: CGFloat = 400
+    static func side(in width: CGFloat) -> CGFloat { width >= CompactLayout.large ? largeSide : side }
+    /// O menor espaço em que os ajustes ainda cabem ao lado.
+    static let adjustments: CGFloat = 220
+    /// Os pares das cores ficam em duas colunas também ao lado da foto, onde o limite comum (`CompactLayout.pair`) não caberia.
+    static let colorPair: CGFloat = 340
+
+    struct Place: Equatable {
+        let width: CGFloat
+        let beside: Bool
+    }
+
+    /// `width`: a da linha do formulário.
+    static func photo(in width: CGFloat) -> Place {
+        let side = side(in: width)
+        let beside = width - side - Space.l >= adjustments
+        return Place(width: beside ? side : min(side, width), beside: beside)
+    }
+
+    /// A largura que sobra para os ajustes numa linha de `width`.
+    static func rest(in width: CGFloat) -> CGFloat {
+        let place = photo(in: width)
+        return place.beside ? width - place.width - Space.l : width
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        guard subviews.count == 2 else { return [] }
+        let place = Self.photo(in: width)
+        let rest = Self.rest(in: width)
+        let photo = subviews[0].sizeThatFits(ProposedViewSize(width: place.width, height: nil)).height
+        let other = subviews[1].sizeThatFits(ProposedViewSize(width: rest, height: nil)).height
+        guard place.beside else {
+            return [CGRect(x: (width - place.width) / 2, y: 0, width: place.width, height: photo),
+                    CGRect(x: 0, y: photo + Space.m, width: rest, height: other)]
+        }
+        // O mais baixo fica no meio do mais alto.
+        let height = max(photo, other)
+        return [CGRect(x: 0, y: (height - photo) / 2, width: place.width, height: photo),
+                CGRect(x: place.width + Space.l, y: (height - other) / 2, width: rest, height: other)]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? Self.side
+        return CGSize(width: width, height: frames(subviews, width: width).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
     }
 }

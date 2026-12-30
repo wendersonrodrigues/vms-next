@@ -11,7 +11,7 @@ struct FilesTable: View {
     let camera: Camera?
     let onPlay: (Recording) -> Void
 
-    @ObservedObject private var queue = DownloadQueue.shared
+    @ObservedObject var queue: DownloadQueue
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -40,7 +40,7 @@ struct FilesTable: View {
             TableColumn("Tamanho") { Text(FilesSummary.size(sizeKB: $0.sizeKB)).monospacedDigit() }
             TableColumn("Situação") { recording in
                 if let camera {
-                    FileStatus(recording: recording, camera: camera, day: browser.recordings, downloaded: downloaded)
+                    FileStatus(recording: recording, camera: camera, day: browser.recordings, downloaded: downloaded, queue: queue)
                 }
             }
         }
@@ -125,12 +125,16 @@ private struct FileStatus: View {
     let day: [Recording]
     @ObservedObject var downloaded: DownloadedRecordings
     /// Entrar, começar e terminar um download mudam a situação e o lugar na fila.
-    @ObservedObject private var queue = DownloadQueue.shared
+    @ObservedObject var queue: DownloadQueue
 
     var body: some View {
         if let job = queue.job(for: recording, camera: camera) {
             if job.state == .running {
                 RunningStatus(job: job)
+            } else if case .retrying = job.state {
+                Text("Vai tentar de novo").foregroundStyle(Theme.warning)
+            } else if queue.waitsForVideo(job) {
+                Text("Espera o vídeo").foregroundStyle(.secondary)
             } else {
                 Text("Na fila, \(queue.position(of: job) ?? 1)º").foregroundStyle(.secondary)
             }
@@ -140,6 +144,16 @@ private struct FileStatus: View {
             } else {
                 Text("No Mac").foregroundStyle(Theme.success)
             }
+        } else if let job = queue.failedJob(for: recording, camera: camera), case let .failed(failure) = job.state {
+            // Sem isto, o que falhou voltaria a parecer nunca baixado.
+            let reason = DownloadRowContent.of(.failed(failure), progress: job.progress, speed: nil, remainingBytes: 0,
+                                               seconds: nil, position: nil, waitsForVideo: false,
+                                               canRetry: queue.canRetry(job)).text
+            Label("Falhou", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Theme.warning)
+                .help(reason)
+                .accessibilityLabel("Falhou")
+                .accessibilityHint(reason)
         } else {
             Text(FilesPanel.origin(camera)).foregroundStyle(.secondary)
         }
@@ -151,6 +165,8 @@ private struct RunningStatus: View {
     @ObservedObject var job: RecordingDownload
 
     var body: some View {
-        Text("Baixando \(Int(job.progress * 100))%").monospacedDigit()
+        Text("Baixando \(DownloadText.percent(job.progress))%")
+            .monospacedDigit()
+            .accessibilityLabel("Baixando \(DownloadText.step(job.progress))%")
     }
 }

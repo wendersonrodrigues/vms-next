@@ -319,40 +319,7 @@ struct OverlayView: View {
                 ProgressView("Lendo da câmera…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Form {
-                    Section {
-                        preview
-                    } footer: {
-                        Text("Arraste o nome do canal, a data/hora, o texto extra e as máscaras para posicionar. Puxe o canto de uma máscara para mudar o tamanho.")
-                            .foregroundStyle(.secondary)
-                    }
-                    if model.channelName != nil || model.channelTitle != nil {
-                        Section("Nome do canal") {
-                            if model.channelName != nil {
-                                TextField(text: Binding(get: { model.channelName ?? "" }, set: { model.channelName = $0 })) {
-                                    FieldLabel(String(localized: "Texto"), original: "Nome do canal",
-                                               detail: String(localized: "Nome escrito sobre a imagem."))
-                                }
-                            }
-                            if model.channelTitle != nil {
-                                visibility(Binding(get: { model.channelTitle! }, set: { model.channelTitle = $0 }), original: "Exibição do canal")
-                            }
-                        }
-                    }
-                    if model.timeTitle != nil {
-                        Section("Data e hora") {
-                            visibility(Binding(get: { model.timeTitle! }, set: { model.timeTitle = $0 }), original: "Exibição do horário")
-                        }
-                    }
-                    if model.maxMasks > 0 { masksSection }
-                    if model.hasExtraText { extraTextSection }
-                    if let error = model.error {
-                        Section {
-                            Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
-                        }
-                    }
-                }
-                .formStyle(.grouped)
+                OverlayForm(model: model) { preview }
             }
 
             Divider()
@@ -469,16 +436,56 @@ struct OverlayView: View {
     private static func clamp(_ point: CGPoint) -> CGPoint {
         CGPoint(x: min(max(point.x, 0), 0.97), y: min(max(point.y, 0), 0.97))
     }
+}
 
-    // MARK: - Seções
+/// O formulário sem o vídeo: a imagem com os elementos arrastáveis vem de fora.
+struct OverlayForm<Preview: View>: View {
+    @ObservedObject var model: OverlayModel
+    @ViewBuilder var preview: Preview
 
-    @ViewBuilder
-    private func visibility(_ title: Binding<OverlayModel.Title>, original: String) -> some View {
-        Toggle(isOn: title.live) {
-            FieldLabel(String(localized: "Mostrar no ao vivo"), original: original, detail: String(localized: "Aparece no vídeo ao vivo (VMS Next, iCSee e monitor)."))
+    var body: some View {
+        Form {
+            Section {
+                preview
+            } footer: {
+                Text("Arraste o nome do canal, a data/hora, o texto extra e as máscaras para posicionar. Puxe o canto de uma máscara para mudar o tamanho.")
+                    .foregroundStyle(.secondary)
+            }
+            if model.channelName != nil || model.channelTitle != nil {
+                Section("Nome do canal") {
+                    if model.channelName != nil {
+                        CompactTextField(String(localized: "Texto"),
+                                         text: Binding(get: { model.channelName ?? "" }, set: { model.channelName = $0 }),
+                                         detail: String(localized: "Nome escrito sobre a imagem."))
+                    }
+                    if model.channelTitle != nil {
+                        visibility(Binding(get: { model.channelTitle! }, set: { model.channelTitle = $0 }))
+                    }
+                }
+            }
+            if model.timeTitle != nil {
+                Section("Data e hora") {
+                    visibility(Binding(get: { model.timeTitle! }, set: { model.timeTitle = $0 }))
+                }
+            }
+            if model.maxMasks > 0 { masksSection }
+            if model.hasExtraText { extraTextSection }
+            if let error = model.error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                }
+            }
         }
-        Toggle(isOn: title.recorded) {
-            FieldLabel(String(localized: "Gravar junto no vídeo"), detail: String(localized: "Fica marcado nas gravações e nos downloads; útil como prova."))
+        .pageForm()
+    }
+
+    private func visibility(_ title: Binding<OverlayModel.Title>) -> some View {
+        FieldPair {
+            CompactToggle(String(localized: "Mostrar no ao vivo"), isOn: title.live,
+                          detail: String(localized: "Aparece no vídeo ao vivo (VMS Next, iCSee e monitor)."))
+        } second: {
+            CompactToggle(String(localized: "Gravar junto no vídeo"), isOn: title.recorded,
+                          detail: String(localized: "Fica marcado nas gravações e nos downloads; útil como prova."))
         }
     }
 
@@ -510,20 +517,23 @@ struct OverlayView: View {
     }
 
     private var extraTextSection: some View {
-        Section {
-            ForEach(0 ..< max(6, model.extraLines.count), id: \.self) { line in
-                TextField("Linha \(line + 1)", text: Binding(
-                    get: { model.extraLines.indices.contains(line) ? model.extraLines[line] : "" },
-                    set: { value in
-                        while model.extraLines.count <= line { model.extraLines.append("") }
-                        model.extraLines[line] = value
-                    }
-                ))
-            }
-            visibility($model.extraTitle, original: "OSD Enable")
+        let count = max(6, model.extraLines.count)
+        return Section {
+            FieldPairs(Array(0 ..< count), twoFrom: CompactLayout.longPair) { extraLine($0) }
+            visibility($model.extraTitle)
         } header: {
             SectionTitle("Texto extra", original: "OSD",
-                         info: String(localized: "Até \(max(6, model.extraLines.count)) linhas de texto livre sobre a imagem, como endereço ou telefone."))
+                         info: String(localized: "Até \(count) linhas de texto livre sobre a imagem, como endereço ou telefone."))
         }
+    }
+
+    private func extraLine(_ line: Int) -> some View {
+        CompactTextField(String(localized: "Linha \(line + 1)"), text: Binding(
+            get: { model.extraLines.indices.contains(line) ? model.extraLines[line] : "" },
+            set: { value in
+                while model.extraLines.count <= line { model.extraLines.append("") }
+                model.extraLines[line] = value
+            }
+        ))
     }
 }

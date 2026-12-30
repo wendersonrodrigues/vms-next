@@ -1,43 +1,71 @@
+import Combine
 import SwiftUI
 
-/// Se os modelos cabem no alto. Só publica quando a resposta muda, não a cada ponto de largura.
+/// Se os modelos cabem no alto e o que aparece ao lado deles. Só publica quando a resposta muda.
+/// Com os modelos abertos nada muda: trocar de modelo faria páginas ou o menu empurrarem o botão sob o mouse.
 @MainActor
 final class MosaicFit: ObservableObject {
     @Published private(set) var narrow = false
+    @Published private(set) var hasPages = false
+    /// Há câmeras arrumadas à mão neste modelo.
+    @Published private(set) var hasOrder = false
+    let drawer: DrawerState
     /// 0 = ainda não medido.
     private var width: CGFloat = 0
     private var templates = 0
     private var pages = 1
+    private var order = false
+    private var held = false
+    private var watch: AnyCancellable?
 
-    func measure(width: CGFloat? = nil, templates: Int? = nil, pages: Int? = nil) {
+    init(drawer: DrawerState? = nil) {
+        self.drawer = drawer ?? DrawerState()
+        watch = self.drawer.$open.sink { [weak self] open in
+            self?.held = open
+            self?.publish()
+        }
+    }
+
+    func measure(width: CGFloat? = nil, templates: Int? = nil, pages: Int? = nil, order: Bool? = nil) {
         self.width = width ?? self.width
         self.templates = templates ?? self.templates
         self.pages = pages ?? self.pages
-        let value = self.width > 0 && MosaicRules.isNarrow(width: self.width, templates: self.templates, pages: self.pages)
+        self.order = order ?? self.order
+        publish()
+    }
+
+    private func publish() {
+        guard !held else { return }
+        let value = width > 0 && MosaicRules.isNarrow(width: width, templates: templates, pages: pages)
         if value != narrow { narrow = value }
+        if (pages > 1) != hasPages { hasPages = pages > 1 }
+        if order != hasOrder { hasOrder = order }
     }
 }
 
-/// Alto da janela no mosaico: páginas, ordem da lista, modelos de tela, rodízio e modo coluna.
+/// Alto da janela no mosaico: modelos de tela, páginas, ordem da lista, rodízio e modo coluna. Na janela estreita
+/// as páginas vêm antes do menu de modelos.
 /// Cada item observa o que usa numa `View` própria, porque o `ToolbarContent` nem sempre se atualiza sozinho.
 struct MosaicToolbar: ToolbarContent {
     @ObservedObject var ui: ContentUIState
     let pageCount: Int
     let context: String
     let narrow: Bool
+    let drawer: DrawerState
+    let hasPages: Bool
     /// Há câmeras arrumadas à mão neste modelo.
     let hasOrder: Bool
 
     var body: some ToolbarContent {
         // Itens separados: se faltar espaço, o sistema não esconde tudo de uma vez.
-        if pageCount > 1 {
-            BarItem { MosaicPages(ui: ui, pageCount: pageCount) }
-        }
-        if hasOrder, !narrow {
-            BarItem { MosaicOrderButton(ui: ui, context: context) }
-        }
-        BarItem {
-            if narrow { TemplateMenu(ui: ui) } else { TemplateButtons(ui: ui) }
+        if narrow {
+            if hasPages { BarItem { MosaicPages(ui: ui, pageCount: pageCount) } }
+            BarItem { TemplateMenu(ui: ui) }
+        } else {
+            // O que entra e sai fica à direita dos modelos, que reservam a largura aberta.
+            BarItem { TemplateButtons(ui: ui, drawer: drawer) }
+            if hasPages { BarItem { MosaicPages(ui: ui, pageCount: pageCount) } }
+            if hasOrder { BarItem { MosaicOrderButton(ui: ui, context: context) } }
         }
         BarItem { RotationButton(ui: ui) }
         if narrow {
@@ -55,7 +83,8 @@ private struct MosaicPages: View {
     let pageCount: Int
 
     var body: some View {
-        let page = min(ui.page, pageCount - 1)
+        // Com os modelos abertos o item espera para sair: aqui a contagem já pode ser 1.
+        let page = max(0, min(ui.page, pageCount - 1))
         ControlGroupBox(label: String(localized: "Páginas")) {
             Button { ui.page = max(0, ui.page - 1) } label: {
                 Label("Página anterior", systemImage: "chevron.left")
@@ -96,39 +125,16 @@ private struct MosaicOrderButton: View {
     }
 }
 
-/// Modelos de tela clicáveis, como a barra de modelos do VMS antigo.
+/// Modelos de tela recolhidos no escolhido.
 private struct TemplateButtons: View {
     @ObservedObject var ui: ContentUIState
+    let drawer: DrawerState
     @ObservedObject private var layouts = ViewLayoutStore.shared
 
     var body: some View {
-        ControlGroupBox(label: String(localized: "Modelo de tela")) {
-            button(nil)
-            ForEach(ViewTemplate.builtIns) { button($0) }
-            ForEach(layouts.custom) { button($0) }
-            // Só o personalizado fica fora dos ícones: criar ou editar um modelo próprio.
-            Button { ui.editingTemplate = true } label: {
-                Image(systemName: "plus").frame(width: 32)
-            }
-            .buttonStyle(SegmentStyle(padding: Space.xxs))
-            .help("Criar ou editar um modelo personalizado")
-            .accessibilityLabel("Criar ou editar modelo de tela")
-        }
-    }
-
-    private func button(_ template: ViewTemplate?) -> some View {
-        let id = template?.id ?? ViewTemplate.autoID
-        let selected = ui.templateID == id
-        return Button {
-            ui.templateID = id
-        } label: {
-            TemplateThumbnail(template: template, selected: selected)
-                .frame(width: 32)
-        }
-        .buttonStyle(SegmentStyle(selected: selected, padding: Space.xxs))
-        .help(template?.title ?? String(localized: "Auto: todas as câmeras, no melhor tamanho"))
-        .accessibilityLabel(template?.title ?? String(localized: "Auto"))
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        TemplateDrawer(drawer: drawer, selection: $ui.templateID, custom: layouts.custom,
+                       onEdit: { ui.editingTemplate = true })
+            .onChange(of: ui.editingTemplate) { if ui.editingTemplate { drawer.dismiss() } }
     }
 }
 
@@ -180,12 +186,12 @@ private struct RotationButton: View {
         Button {
             if rotation.steps.isEmpty { ui.editingRotation = true } else { rotation.toggle() }
         } label: {
-            Label(running ? String(localized: "Parar") : String(localized: "Rodízio"),
+            Label(running ? String(localized: "Parar o rodízio") : String(localized: "Rodízio"),
                   systemImage: running ? "stop.fill" : "arrow.triangle.2.circlepath")
-                .labelStyle(.titleAndIcon)
+                .labelStyle(.iconOnly)
         }
         .buttonStyle(AppButtonStyle(on: running))
-        .help(running ? String(localized: "Parar o rodízio de telas") : String(localized: "Passa sozinho pelas telas escolhidas · ⌥⌘R"))
+        .help(running ? String(localized: "Parar o rodízio") : String(localized: "Rodízio: passa sozinho pelas telas escolhidas · ⌥⌘R"))
         .accessibilityAddTraits(running ? .isSelected : [])
     }
 }

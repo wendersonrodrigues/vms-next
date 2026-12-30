@@ -96,7 +96,7 @@ struct HomeSideColumn: View {
         return VStack(alignment: .leading, spacing: Space.xs) {
             Label(device.isRecorder ? String(localized: "\(device.name) · HD do NVR") : String(localized: "\(device.name) · cartão da câmera"),
                   systemImage: device.isRecorder ? "server.rack" : "sdcard")
-                .font(.body.weight(.medium))
+                .font(AppFont.body.weight(.medium))
                 .lineLimit(1)
             Text("\(HomeRules.size(device.totalMB - device.freeMB)) de \(HomeRules.size(device.totalMB))")
                 .font(.caption.monospacedDigit())
@@ -145,7 +145,7 @@ struct HomeSideColumn: View {
     private func row(_ device: DeviceMonitor.Device) -> some View {
         HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(device.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(device.name).font(AppFont.body.weight(.medium)).lineLimit(1)
                 HStack(spacing: Space.xs) {
                     Circle().fill(color(device.online)).frame(width: 7, height: 7).accessibilityHidden(true)
                     Text(HomeRules.deviceStatus(online: device.online, totalMB: device.totalMB,

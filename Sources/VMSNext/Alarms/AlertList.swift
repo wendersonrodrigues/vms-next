@@ -70,7 +70,7 @@ private struct AlertRow: View {
             AlertThumbnail(event: event)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    Text(event.title).font(.headline).lineLimit(1)
+                    Text(event.title).font(AppFont.heading).lineLimit(1)
                     Spacer(minLength: 0)
                     Text(event.date.formatted(date: .omitted, time: .standard))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)

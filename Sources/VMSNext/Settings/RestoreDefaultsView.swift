@@ -105,12 +105,9 @@ struct RestoreDefaultsView: View {
                     }
                 }
                 Section {
-                    ForEach($model.categories) { $category in
-                        if !category.dangerous {
-                            Toggle(isOn: $category.selected) {
-                                FieldLabel(category.title, original: category.key, detail: category.detail)
-                            }
-                        }
+                    FieldPairs(model.categories.indices.filter { !model.categories[$0].dangerous }) { index in
+                        let category = model.categories[index]
+                        CompactToggle(category.title, isOn: $model.categories[index].selected, detail: category.detail)
                     }
                 } header: {
                     Text("O que voltar ao padrão de fábrica")
@@ -118,10 +115,8 @@ struct RestoreDefaultsView: View {
                 Section {
                     ForEach($model.categories) { $category in
                         if category.dangerous {
-                            Toggle(isOn: $category.selected) {
-                                FieldLabel(category.title, original: category.key, detail: category.detail, pinned: true)
-                            }
-                            .tint(.red)
+                            CompactToggle(category.title, isOn: $category.selected, detail: category.detail, pinned: true)
+                                .tint(.red)
                         }
                     }
                 } header: {
@@ -137,7 +132,7 @@ struct RestoreDefaultsView: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            .pageForm()
 
             Divider()
             HStack {
@@ -150,6 +145,7 @@ struct RestoreDefaultsView: View {
                     .disabled(model.selected.isEmpty || model.running)
             }
             .padding(Space.m)
+            .pageColumn()
         }
         .confirmationDialog("Restaurar o padrão de fábrica?", isPresented: $model.confirming) {
             Button("Restaurar", role: .destructive) {

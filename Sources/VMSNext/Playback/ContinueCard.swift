@@ -72,7 +72,7 @@ struct ContinueCard: View {
             if let failure {
                 Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             } else {
-                Text(offer.title).font(.headline)
+                Text(offer.title).font(AppFont.heading)
             }
             if let text = offer.buttonText(start: start) {
                 Button(text, action: onContinue)

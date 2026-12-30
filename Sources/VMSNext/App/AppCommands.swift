@@ -7,6 +7,8 @@ struct AppCommands: Commands {
     @ObservedObject var store: CameraStore
     @FocusedObject private var ui: ContentUIState?
     @ObservedObject private var rotation = RotationStore.shared
+    /// Os modelos personalizados novos aparecem no menu na hora.
+    @ObservedObject private var layouts = ViewLayoutStore.shared
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
@@ -49,6 +51,14 @@ struct AppCommands: Commands {
                 ui?.videoFullscreen.toggle()
             }
             .disabled(ui?.mode != .live || store.cameras.isEmpty)
+            Divider()
+            Picker("Modelo de tela", selection: Binding(get: { ui?.templateID ?? ViewTemplate.autoID },
+                                                         set: { ui?.templateID = $0 })) {
+                Text("Auto").tag(ViewTemplate.autoID)
+                ForEach(layouts.all) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.menu)
+            .disabled(!onMosaic)
             Divider()
             Button(rotation.running ? String(localized: "Parar o rodízio") : String(localized: "Começar o rodízio")) {
                 if rotation.steps.isEmpty { ui?.editingRotation = true } else { rotation.toggle() }

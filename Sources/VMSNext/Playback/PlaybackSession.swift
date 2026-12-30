@@ -167,7 +167,7 @@ final class PlaybackSession: ObservableObject {
 
     /// Quanto antes do ponto pedir ao retomar: o equipamento começa a mandar no meio de um quadro, e o primeiro
     /// quadro-chave inteiro chega com hora entre −3 e +6 s do pedido (medido no NVR).
-    private static let resumeMargin: TimeInterval = 7
+    static let resumeMargin: TimeInterval = 7
     private let maxQueued = 300
     private let resumeBelow = 100
     /// Tempo de fila vazia a partir do qual a tela é avisada da espera.
@@ -433,7 +433,7 @@ final class PlaybackSession: ObservableObject {
         }
         fetch.onEnd = { [weak self] error in
             guard let self, number == fetchNumber else { return }
-            fetchDidEnd(error)
+            fetchDidEnd(error.map(RecordingFetch.text))
         }
         fetch.onResumeFailed = { [weak self] in
             guard let self, number == fetchNumber else { return }

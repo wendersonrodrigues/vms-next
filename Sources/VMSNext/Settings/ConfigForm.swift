@@ -39,6 +39,8 @@ struct ConfigField: Identifiable {
         case choice([ConfigOption])
         case number(ClosedRange<Int>, unit: String?)
         case slider(ClosedRange<Int>)
+        /// Tempo mínimo (o `path` do campo) e máximo do obturador numa linha só: µs no equipamento, ms na tela.
+        case shutterRange(ClosedRange<Int>, most: [ConfigKey])
         case text
         /// Senha (escondida na tela; o diagnóstico também esconde).
         case secret
@@ -66,6 +68,55 @@ struct ConfigField: Identifiable {
     /// Função que o equipamento precisa ter em SystemFunction, ex.: "EncodeFunction.SmartH264V2",
     /// ou na capacidade "Camera", ex.: "Camera.SupportSetLDC" (a capacidade precisa estar em spec.abilities).
     var requires: String?
+    /// Outros nomes pelos quais a busca de ajustes acha o campo.
+    var searchNames: [String] = []
+
+    var isSecret: Bool {
+        if case .secret = kind { return true }
+        return false
+    }
+
+    /// O tempo máximo do `shutterRange`, para ler e gravar como um campo comum.
+    var most: ConfigField? {
+        guard case let .shutterRange(range, path) = kind else { return nil }
+        return ConfigField(source: source, path: path, kind: .number(range, unit: nil), title: title,
+                           enabledWhen: enabledWhen, disabledWhen: disabledWhen)
+    }
+}
+
+/// Como os campos de uma seção se juntam em linhas.
+enum FieldLayout {
+    /// Duplas na ordem em que vêm; o tempo do obturador tem a linha só dele.
+    static func rows(_ fields: [ConfigField]) -> [[ConfigField]] {
+        var rows: [[ConfigField]] = []
+        var open = false
+        for field in fields {
+            if case .shutterRange = field.kind {
+                rows.append([field])
+                open = false
+            } else if open {
+                rows[rows.count - 1].append(field)
+                open = false
+            } else {
+                rows.append([field])
+                open = true
+            }
+        }
+        return rows
+    }
+
+    /// Texto, senha, informação e endereço precisam de mais largura.
+    static func isLong(_ field: ConfigField) -> Bool {
+        switch field.kind {
+        case .text, .secret, .info, .ipAddress: true
+        case .toggle, .choice, .number, .slider, .shutterRange: false
+        }
+    }
+
+    /// Largura da linha a partir da qual os campos dela ficam lado a lado.
+    static func twoFrom(_ row: [ConfigField]) -> CGFloat {
+        row.contains(where: isLong) ? CompactLayout.longPair : CompactLayout.pair
+    }
 }
 
 struct ConfigSection: Identifiable {
@@ -103,6 +154,8 @@ struct ConfigFormSpec {
     var abilities: [String] = []
     /// Ilustração do efeito dos ajustes (opcional), no topo do formulário.
     var preview: (@MainActor (ConfigFormModel) -> SettingPreview)?
+    /// Campos da primeira seção que ficam ao lado da ilustração.
+    var besidePreview: [[ConfigKey]] = []
 }
 
 @MainActor
@@ -138,7 +191,9 @@ final class ConfigFormModel: SettingsDraft {
         spec.sections.compactMap { section in
             guard section.requires.map(supports) ?? true else { return nil }
             let fields = section.fields.filter { field in
-                value(source: field.source, path: field.path) != nil && (field.requires.map(supports) ?? true)
+                (value(source: field.source, path: field.path) != nil
+                    || field.most.map { value(source: $0.source, path: $0.path) != nil } == true)
+                    && (field.requires.map(supports) ?? true)
             }
             return fields.isEmpty ? nil : ConfigSection(title: section.title, footer: section.footer,
                                                         pinnedFooter: section.pinnedFooter, fields: fields,
@@ -167,6 +222,35 @@ final class ConfigFormModel: SettingsDraft {
     var busy: Bool { loading || saving }
     var importantNotice: String? { askingRestart ? notice : nil }
 
+    /// Só trava o que a pessoa mexeu: um equipamento que já veio com os tempos invertidos não impede
+    /// salvar outro ajuste.
+    var blockReason: String? {
+        for field in spec.sections.flatMap(\.fields) {
+            guard let most = field.most,
+                  let low = time(field, in: objects), let high = time(most, in: objects), low > high,
+                  low != time(field, in: loaded) || high != time(most, in: loaded) else { continue }
+            return String(localized: "O tempo mínimo é maior que o máximo.")
+        }
+        return nil
+    }
+
+    private func time(_ field: ConfigField, in objects: [Int: Any]) -> Int? {
+        ConfigValue.int(Self.value(at: field.path, in: objects[field.source]))
+    }
+
+    /// Guarda o que veio do equipamento, por fonte (os testes entram por aqui, sem rede).
+    func read(_ answers: [Int: Any], abilities: [String: Any] = [:]) {
+        raws = [:]
+        objects = [:]
+        for (index, raw) in answers {
+            guard let object = Self.element(of: raw, at: spec.sources[index].element) else { continue }
+            raws[index] = raw
+            objects[index] = object
+        }
+        loaded = objects
+        self.abilities = abilities
+    }
+
     var savePrompt: SavePrompt? {
         spec.confirmApply.map {
             SavePrompt(title: String(localized: "Salvar as mudanças?"), message: $0,
@@ -181,16 +265,11 @@ final class ConfigFormModel: SettingsDraft {
         defer { loading = false }
         do {
             let client = try await DeviceSessions.shared.client(for: camera)
-            raws = [:]
-            objects = [:]
+            var answers: [Int: Any] = [:]
             for (index, source) in spec.sources.enumerated() {
-                guard let raw = try? await client.getConfig(source.name),
-                      let object = Self.element(of: raw, at: source.element) else { continue }
-                raws[index] = raw
-                objects[index] = object
+                answers[index] = try? await client.getConfig(source.name)
             }
-            loaded = objects
-            abilities = [:]
+            read(answers)
             if let functions = await DeviceCapabilities.systemFunction(for: camera) { abilities["SystemFunction"] = functions }
             for name in spec.abilities {
                 if let response = try? await client.command(code: 1360, name: name, payload: nil), let value = response[name] {
@@ -250,7 +329,11 @@ final class ConfigFormModel: SettingsDraft {
     // MARK: - Valores
 
     func value(source: Int, path: [ConfigKey]) -> Any? {
-        guard var current = objects[source] else { return nil }
+        Self.value(at: path, in: objects[source])
+    }
+
+    private static func value(at path: [ConfigKey], in object: Any?) -> Any? {
+        guard var current = object else { return nil }
         for key in path {
             switch key {
             case let .key(name):
@@ -295,19 +378,6 @@ final class ConfigFormModel: SettingsDraft {
                 let old = self.value(source: field.source, path: field.path)
                 self.setValue(Self.encodeInt(min(max(new, range.lowerBound), range.upperBound), like: old),
                               source: field.source, path: field.path)
-            })
-    }
-
-    /// Texto do campo numérico, gravado a cada tecla (sem depender de Enter). Só o máximo é limitado
-    /// durante a digitação, para não atrapalhar quem digita "1" antes de "1024".
-    func numberText(_ field: ConfigField, range: ClosedRange<Int>) -> Binding<String> {
-        Binding(
-            get: { ConfigValue.int(self.value(source: field.source, path: field.path)).map(String.init) ?? "" },
-            set: { new in
-                let digits = new.filter(\.isNumber)
-                guard let number = Int(digits) else { return }
-                let old = self.value(source: field.source, path: field.path)
-                self.setValue(Self.encodeInt(min(number, range.upperBound), like: old), source: field.source, path: field.path)
             })
     }
 
@@ -444,45 +514,7 @@ struct ConfigFormView: View {
                 ProgressView("Lendo da câmera…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let sections = model.visibleSections
-                Form {
-                    if let preview = model.spec.preview, !sections.isEmpty {
-                        Section {
-                            HStack {
-                                Spacer()
-                                preview(model)
-                                Spacer()
-                            }
-                        }
-                    }
-                    ForEach(sections) { section in
-                        Section {
-                            ForEach(section.fields) { field in
-                                row(field).disabled(!model.isEnabled(field) || model.saving)
-                            }
-                            if let action = section.action { actionRow(action, section: section.title) }
-                        } header: {
-                            // A apresentação da tela vai no ⓘ da primeira seção.
-                            let info = [section.id == sections.first?.id ? model.spec.intro : nil,
-                                        section.pinnedFooter ? nil : section.footer].compactMap { $0 }
-                            SectionTitle(combined: section.title, info: info.isEmpty ? nil : info.joined(separator: "\n\n"))
-                        } footer: {
-                            if section.pinnedFooter, let footer = section.footer {
-                                Text(footer).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    if let message = model.error {
-                        Section {
-                            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
-                        }
-                    } else if sections.isEmpty {
-                        Section {
-                            Label(model.spec.emptyMessage, systemImage: "info.circle").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .formStyle(.grouped)
+                ConfigFormBody(model: model)
             }
 
             Divider()
@@ -496,8 +528,126 @@ struct ConfigFormView: View {
             Text("A câmera salvou as mudanças, mas só passa a usá-las depois de reiniciar. Enquanto reinicia (cerca de 1 minuto) o vídeo e a gravação param.")
         }
     }
+}
+
+/// O formulário em si, sem a leitura nem o rodapé.
+struct ConfigFormBody: View {
+    @ObservedObject var model: ConfigFormModel
+
+    var body: some View {
+        let sections = model.visibleSections
+        let first = sections.first
+        let beside = first?.fields.filter { model.spec.besidePreview.contains($0.path) } ?? []
+        Form {
+            // Sem nenhum campo para ficar ao lado, a ilustração aparece sozinha no topo.
+            if let preview = model.spec.preview, first != nil, beside.isEmpty {
+                Section {
+                    HStack {
+                        Spacer()
+                        preview(model)
+                        Spacer()
+                    }
+                }
+            }
+            // Pelo título: as seções visíveis são montadas de novo a cada mudança.
+            ForEach(sections, id: \.title) { section in
+                Section {
+                    let illustrated = section.title == first?.title ? beside : []
+                    if let preview = model.spec.preview, !illustrated.isEmpty {
+                        IllustratedRow {
+                            ForEach(illustrated) { cell($0) }
+                        } picture: {
+                            preview(model)
+                        }
+                    }
+                    let others = section.fields.filter { field in !illustrated.contains { $0.id == field.id } }
+                    ForEach(FieldLayout.rows(others), id: \.first!.id) { row($0) }
+                    if let action = section.action { actionRow(action, section: section.title) }
+                } header: {
+                    // A apresentação da tela vai no ⓘ da primeira seção.
+                    let info = [section.title == first?.title ? model.spec.intro : nil,
+                                section.pinnedFooter ? nil : section.footer].compactMap { $0 }
+                    SectionTitle(combined: section.title, info: info.isEmpty ? nil : info.joined(separator: "\n\n"))
+                } footer: {
+                    if section.pinnedFooter, let footer = section.footer {
+                        Text(footer).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let message = model.error {
+                Section {
+                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                }
+            } else if sections.isEmpty {
+                Section {
+                    Label(model.spec.emptyMessage, systemImage: "info.circle").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .pageForm()
+    }
+
+    /// Uma linha do formulário: uma dupla, ou um campo sozinho (curto à esquerda, comprido na linha toda).
+    @ViewBuilder
+    private func row(_ fields: [ConfigField]) -> some View {
+        if fields.count == 2 {
+            FieldPair(twoFrom: FieldLayout.twoFrom(fields)) { cell(fields[0]) } second: { cell(fields[1]) }
+        } else if FieldLayout.isLong(fields[0]) || fields[0].most != nil {
+            cell(fields[0])
+        } else {
+            FieldPair { cell(fields[0]) } second: {}
+        }
+    }
+
+    private func cell(_ field: ConfigField) -> some View {
+        control(field).disabled(!model.isEnabled(field) || model.saving)
+    }
 
     @ViewBuilder
+    private func control(_ field: ConfigField) -> some View {
+        switch field.kind {
+        case .toggle:
+            CompactToggle(field.title, isOn: model.bool(field), detail: field.detail)
+        case let .choice(options):
+            let available = model.options(for: field, options)
+            CompactPicker(field.title, selection: model.choice(field), detail: field.detail) {
+                ForEach(available, id: \.value) { Text($0.label).tag($0.value) }
+            }
+            .disabled(available.count < 2)
+        case let .number(range, unit):
+            NumberBox(field.title, value: model.int(field, range: range), in: range, unit: unit, detail: field.detail)
+        case let .slider(range):
+            CompactSlider(field.title, detail: field.detail, value: model.double(field, range: range),
+                          in: Double(range.lowerBound) ... Double(range.upperBound))
+        case let .shutterRange(range, _):
+            shutterRow(field, range: range)
+        case .text, .secret:
+            CompactTextField(field.title, text: model.text(field), detail: field.detail, secret: field.isSecret)
+        case .info, .ipAddress:
+            CompactInfo(field.title, value: model.infoText(field), detail: field.detail)
+        }
+    }
+
+    /// "Tempo do obturador ⓘ [0,100 ms] a [36,667 ms]"; o equipamento com um tempo só mostra uma caixa.
+    private func shutterRow(_ field: ConfigField, range: ClosedRange<Int>) -> some View {
+        let least = model.value(source: field.source, path: field.path) == nil ? nil : field
+        let most = field.most.flatMap { model.value(source: $0.source, path: $0.path) == nil ? nil : $0 }
+        func box(_ name: String, _ time: ConfigField) -> some View {
+            ValueBox(name, value: model.int(time, range: range), in: range, codec: .milliseconds(), unit: "ms",
+                     help: field.detail)
+        }
+        return HStack(spacing: Space.s) {
+            InfoTitle(title: field.title, info: field.detail)
+                // As caixas já dizem o nome e a explicação ao VoiceOver.
+                .accessibilityHidden(true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let least { box(String(localized: "Tempo mínimo do obturador"), least) }
+            if least != nil, most != nil { Text("a").foregroundStyle(.secondary) }
+            if let most { box(String(localized: "Tempo máximo do obturador"), most) }
+        }
+        .compactRow()
+    }
+
     /// Botão da seção (testar e-mail/FTP) e o resultado da última vez, com os valores que estão na tela.
     private func actionRow(_ action: ConfigAction, section: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
@@ -514,85 +664,8 @@ struct ConfigFormView: View {
             .help(action.help ?? "")
             if model.runningAction == section { ProgressView().controlSize(.small) }
             if let result = model.actionResults[section] {
-                Text(result).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(result).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
-
-    @ViewBuilder
-    private func row(_ field: ConfigField) -> some View {
-        let label = FieldLabel(field.title, original: field.original, detail: field.detail)
-        switch field.kind {
-        case .toggle:
-            Toggle(isOn: model.bool(field)) { label }
-        case let .choice(options):
-            let available = model.options(for: field, options)
-            Picker(selection: model.choice(field)) {
-                ForEach(available, id: \.value) { Text($0.label).tag($0.value) }
-            } label: {
-                label
-            }
-            .disabled(available.count < 2)
-        case let .number(range, unit):
-            LabeledContent {
-                HStack(spacing: 6) {
-                    NumberField(value: model.numberText(field, range: range))
-                    if let unit { Text(unit).foregroundStyle(.secondary) }
-                }
-            } label: {
-                label
-            }
-        case let .slider(range):
-            LabeledContent {
-                HStack {
-                    Slider(value: model.double(field, range: range),
-                           in: Double(range.lowerBound) ... Double(range.upperBound), step: 1)
-                        .frame(width: 200)
-                    Text("\(model.int(field, range: range).wrappedValue)")
-                        .monospacedDigit()
-                        .frame(width: 32, alignment: .trailing)
-                }
-            } label: {
-                label
-            }
-        case .text:
-            TextField(text: model.text(field)) { label }
-        case .secret:
-            SecureField(text: model.text(field)) { label }
-        case .info, .ipAddress:
-            LabeledContent {
-                Text(model.infoText(field)).textSelection(.enabled)
-            } label: {
-                label
-            }
-        }
-    }
-}
-
-/// Campo numérico com texto próprio: dá para apagar tudo e digitar outro número; o valor só vai para a
-/// configuração quando é um número, e ao sair do campo volta a mostrar o valor guardado.
-private struct NumberField: View {
-    let value: Binding<String>
-    @StateObject private var box = TextBox()
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextField("", text: $box.text)
-            .multilineTextAlignment(.trailing)
-            .frame(width: 90)
-            .focused($focused)
-            .onAppear { if box.text != value.wrappedValue { box.text = value.wrappedValue } }
-            .onChange(of: box.text) {
-                // Só grava o que a pessoa digita; mudanças vindas da própria configuração não voltam para ela.
-                guard focused, box.text != value.wrappedValue, Int(box.text.filter(\.isNumber)) != nil else { return }
-                value.wrappedValue = box.text
-            }
-            .onChange(of: value.wrappedValue) { if !focused, box.text != value.wrappedValue { box.text = value.wrappedValue } }
-            .onChange(of: focused) { if !focused { box.text = value.wrappedValue } }
-            .onSubmit { box.text = value.wrappedValue }
-    }
-}
-
-private final class TextBox: ObservableObject {
-    @Published var text = ""
 }

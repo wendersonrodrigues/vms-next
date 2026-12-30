@@ -24,7 +24,7 @@ struct ScheduleKind {
         packetKey: "PacketLength",
         preKey: "PreRecord",
         preLabel: String(localized: "Pré-gravação"),
-        preUnit: " s"
+        preUnit: "s"
     )
 
     static let snapshot = ScheduleKind(
@@ -36,7 +36,7 @@ struct ScheduleKind {
         packetKey: nil,
         preKey: "PreSnap",
         preLabel: String(localized: "Pré-captura"),
-        preUnit: String(localized: " foto(s) antes do evento")
+        preUnit: String(localized: "fotos")
     )
 }
 
@@ -83,12 +83,13 @@ final class RecordingConfigModel: SettingsDraft {
     var blockReason: String? { validationError }
 
     /// Estado de uma leitura feita, para os testes (sem falar com o equipamento).
-    func markLoaded() {
-        let record: [String: Any] = [
+    func markLoaded(redundancy: Bool? = nil) {
+        var record: [String: Any] = [
             kind.modeKey: kind.scheduledMode, "PacketLength": 60, kind.preKey: 5,
             "TimeSection": Array(repeating: Array(repeating: "0 00:00:00-24:00:00", count: 6), count: 7),
             "Mask": Array(repeating: Array(repeating: "0x00000000", count: 6), count: 7),
         ]
+        if let redundancy { record["Redundancy"] = redundancy }
         raw = record
         read(record)
         tracker.mark(values)
@@ -226,57 +227,76 @@ struct RecordingConfigView: View {
                 ProgressView("Lendo da câmera…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Form {
-                    if model.loaded {
-                        Section(model.kind.title.capitalized) {
-                            LabeledContent {
-                                Segments(String(localized: "Modo"), selection: $model.mode,
-                                         model.modeOptions.map { Segment($0.value, $0.label) })
-                            } label: {
-                                FieldLabel(String(localized: "Modo"), detail: String(localized: "Por agenda segue o quadro abaixo; Sempre ignora o quadro; Desligado não faz nada."))
-                            }
-                            if model.hasPacket {
-                                Stepper(value: $model.packetMinutes, in: 1 ... 120) {
-                                    FieldLabel(String(localized: "Tamanho de cada arquivo: \(model.packetMinutes) min"), original: "Tamanho do pacote",
-                                               detail: String(localized: "A gravação contínua é dividida em arquivos desta duração."))
-                                }
-                            }
-                            Stepper(value: $model.preRecordSeconds, in: 0 ... 30) {
-                                FieldLabel("\(model.kind.preLabel): \(model.preRecordSeconds)\(model.kind.preUnit)",
-                                           detail: String(localized: "Guarda também o que aconteceu logo antes do alarme."))
-                            }
-                            if model.hasRedundancy {
-                                Toggle(isOn: $model.redundancy) {
-                                    FieldLabel(String(localized: "Cópia de segurança"), original: "Redundância",
-                                               detail: String(localized: "Grava em dois discos ao mesmo tempo. Só funciona com um disco extra reservado para isso."))
-                                }
-                            }
-                        }
-                        if model.isScheduled {
-                            Section {
-                                ScheduleGrid(slots: $model.slots, rows: ScheduleRow.recording,
-                                             presets: [(String(localized: "Dia inteiro: só detecção + alarme"), 6)])
-                            } header: {
-                                HStack {
-                                    SectionTitle("Agenda semanal", info: String(localized: "Clique e arraste nas faixas para marcar ou desmarcar meia hora. Botão direito no nome do dia para copiar, preencher ou limpar."))
-                                    Spacer()
-                                    ScheduleLegend(rows: ScheduleRow.recording)
-                                }
-                            }
-                        }
-                    }
-                    if let message = model.error {
-                        Section {
-                            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
-                        }
-                    }
-                }
-                .formStyle(.grouped)
+                RecordingForm(model: model)
             }
 
             Divider()
             SettingsFooter(model)
         }
         .task { await model.load() }
+    }
+}
+
+struct RecordingForm: View {
+    @ObservedObject var model: RecordingConfigModel
+
+    var body: some View {
+        Form {
+            if model.loaded {
+                Section(model.kind.title.capitalized) {
+                    LabeledContent {
+                        Segments(String(localized: "Modo"), selection: $model.mode,
+                                 model.modeOptions.map { Segment($0.value, $0.label) })
+                    } label: {
+                        FieldLabel(String(localized: "Modo"), detail: String(localized: "Por agenda segue o quadro abaixo; Sempre ignora o quadro; Desligado não faz nada."))
+                    }
+                    if model.hasPacket {
+                        FieldPair {
+                            NumberBox(String(localized: "Tamanho de cada arquivo"), value: $model.packetMinutes, in: 1 ... 120, unit: "min",
+                                      detail: String(localized: "A gravação contínua é dividida em arquivos desta duração."))
+                        } second: {
+                            preRecord
+                        }
+                        if model.hasRedundancy {
+                            FieldPair { redundancy } second: {}
+                        }
+                    } else {
+                        FieldPair {
+                            preRecord
+                        } second: {
+                            if model.hasRedundancy { redundancy }
+                        }
+                    }
+                }
+                if model.isScheduled {
+                    Section {
+                        ScheduleGrid(slots: $model.slots, rows: ScheduleRow.recording,
+                                     presets: [(String(localized: "Dia inteiro: só detecção + alarme"), 6)])
+                    } header: {
+                        HStack {
+                            SectionTitle("Agenda semanal", info: String(localized: "Clique e arraste nas faixas para marcar ou desmarcar meia hora. Botão direito no nome do dia para copiar, preencher ou limpar."))
+                            Spacer()
+                            ScheduleLegend(rows: ScheduleRow.recording)
+                        }
+                    }
+                }
+            }
+            if let message = model.error {
+                Section {
+                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                }
+            }
+        }
+        .pageForm()
+    }
+
+    private var preRecord: some View {
+        NumberBox(model.kind.preLabel, value: $model.preRecordSeconds, in: 0 ... 30, unit: model.kind.preUnit,
+                  detail: String(localized: "Guarda também o que aconteceu logo antes do alarme."))
+    }
+
+    private var redundancy: some View {
+        CompactToggle(String(localized: "Cópia de segurança"), isOn: $model.redundancy,
+                      detail: String(localized: "Grava em dois discos ao mesmo tempo. Só funciona com um disco extra reservado para isso."))
     }
 }

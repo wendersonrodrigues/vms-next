@@ -5,7 +5,8 @@ import SwiftUI
 extension View {
     /// Veste botões e menus com o desenho do app. Folhas, janelinhas e janelas novas não herdam: repetir nelas.
     func appControls() -> some View {
-        buttonStyle(.app)
+        font(AppFont.body)
+            .buttonStyle(.app)
             .menuStyle(.button)
             .tint(Theme.accent)
     }
@@ -46,7 +47,7 @@ enum ControlMetrics {
 
     static func isSmall(_ size: ControlSize) -> Bool { size == .small || size == .mini }
     static func height(_ size: ControlSize) -> CGFloat { isSmall(size) ? 26 : size == .large ? 32 : 30 }
-    static func font(_ size: ControlSize) -> Font { .system(size: isSmall(size) ? 12 : 13, weight: .medium) }
+    static func font(_: ControlSize) -> Font { AppFont.body.weight(.medium) }
 }
 
 // MARK: - Botão
@@ -111,9 +112,16 @@ extension ToggleStyle where Self == AppToggleStyle {
 /// Número ao lado do texto de um botão ("Arquivos 58").
 struct CountBadge: View {
     let count: Int
+    /// Lugar reservado para este número de algarismos: o botão não muda de largura quando o número muda.
+    var minDigits = 1
 
     var body: some View {
-        Text(verbatim: "\(count)")
+        ZStack {
+            Text(verbatim: String(repeating: "0", count: minDigits))
+                .hidden()
+                .accessibilityHidden(true)
+            Text(verbatim: "\(count)")
+        }
             .font(.system(size: 11, weight: .semibold))
             .monospacedDigit()
             .opacity(0.75)

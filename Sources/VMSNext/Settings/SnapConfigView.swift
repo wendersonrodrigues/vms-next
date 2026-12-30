@@ -31,6 +31,7 @@ final class SnapConfigModel: SettingsDraft {
 
     static let types: [(value: Int, label: String)] = [(0, String(localized: "Intervalo")), (1, String(localized: "Tempo de captura")), (2, String(localized: "Fechar"))]
     static let defaultSeconds = 40
+    static let intervalRange = 1 ... 86_400
 
     @Published private(set) var availability = Availability.unknown
     @Published private(set) var loading = false
@@ -86,7 +87,7 @@ final class SnapConfigModel: SettingsDraft {
         switch snapType {
         case 0:
             if !destinations.contains(where: \.enabled) { return String(localized: "Marque pelo menos um destino para as fotos por intervalo.") }
-            if let bad = destinations.first(where: { $0.enabled && !(1 ... 86_400).contains($0.seconds) }) {
+            if let bad = destinations.first(where: { $0.enabled && !Self.intervalRange.contains($0.seconds) }) {
                 return String(localized: "\(bad.label): intervalo entre 1 e 86400 segundos.")
             }
         case 1:
@@ -233,7 +234,7 @@ struct PhotoConfigView: View {
     }
 }
 
-private struct SnapConfigForm: View {
+struct SnapConfigForm: View {
     @ObservedObject var model: SnapConfigModel
 
     var body: some View {
@@ -259,13 +260,8 @@ private struct SnapConfigForm: View {
                                     Toggle(destination.label, isOn: $destination.enabled)
                                         .toggleStyle(.checkbox)
                                         .frame(width: 120, alignment: .leading)
-                                    TextField("", value: $destination.seconds, format: .number.grouping(.never))
-                                        .labelsHidden()
-                                        .textFieldStyle(.roundedBorder)
-                                        .multilineTextAlignment(.trailing)
-                                        .frame(width: 80)
+                                    ValueBox(destination.label, value: $destination.seconds, in: SnapConfigModel.intervalRange, unit: "s")
                                         .disabled(!destination.enabled)
-                                    Text("segundos").foregroundStyle(.secondary)
                                     Spacer()
                                 }
                             }
@@ -332,7 +328,7 @@ private struct SnapConfigForm: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()

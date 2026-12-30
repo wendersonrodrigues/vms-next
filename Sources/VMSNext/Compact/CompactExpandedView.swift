@@ -99,7 +99,7 @@ private struct CompactExpandedContent: View {
     private var topBar: some View {
         HStack(spacing: Space.s) {
             Text(camera.title(for: part))
-                .font(.callout.weight(.semibold))
+                .font(AppFont.body.weight(.semibold))
                 .lineLimit(1)
                 .padding(.horizontal, Space.m)
                 .padding(.vertical, Space.xs)
@@ -149,6 +149,7 @@ private struct CompactExpandedContent: View {
                 }
                 .popover(isPresented: $chrome.ptzOpen) {
                     PTZPanel(camera: camera, nvrChannel: store.linkedChannel(for: camera)) { chrome.ptzOpen = false }
+                        .font(AppFont.body)
                         .frame(width: 300)
                         .padding(Space.m)
                 }

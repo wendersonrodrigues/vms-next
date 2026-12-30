@@ -17,7 +17,8 @@ struct LiveStatusOverlay: View {
                 Text("Conectando…").lineLimit(1).minimumScaleFactor(0.7)
             }
             .font(.caption)
-            .foregroundStyle(.white.opacity(0.8))
+            .foregroundStyle(.secondary)
+            .modifier(StatusBox())
         case .needsPassword:
             VStack(spacing: 8) {
                 Image(systemName: "key.fill").font(.title2)
@@ -25,21 +26,21 @@ struct LiveStatusOverlay: View {
                 Button("Definir senha", action: onEdit)
             }
             .font(.caption)
-            .foregroundStyle(.white)
+            .modifier(StatusBox())
         case let .failed(message, retrying):
             VStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.title2)
-                    .foregroundStyle(.yellow)
+                    .foregroundStyle(Theme.warning)
                 Text(message).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.7)
                 if retrying {
-                    Text("Tentando novamente…").lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white.opacity(0.6))
+                    Text("Tentando novamente…").lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.secondary)
                 } else {
                     Button("Corrigir senha", action: onEdit)
                 }
             }
             .font(.caption)
-            .foregroundStyle(.white)
+            .modifier(StatusBox())
             .padding(padding)
         }
     }
@@ -53,5 +54,14 @@ struct LiveStatusOverlay: View {
         case .needsPassword: return String(localized: "Senha não definida")
         case let .failed(message, _): return String(localized: "Sem conexão: \(message)") + suffix
         }
+    }
+}
+
+/// Fundo do aviso, da cor do quadro: some no quadro vazio e deixa ler por cima da última imagem.
+private struct StatusBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.s)
+            .background(Theme.canvas.opacity(0.85), in: RoundedRectangle(cornerRadius: Radius.small))
     }
 }

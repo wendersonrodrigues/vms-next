@@ -17,16 +17,32 @@ struct SettingPreview: View {
     /// Compensação de contraluz: com ela, a pessoa na frente do portão claro aparece.
     var backlight: Bool?
     var caption = String(localized: "Exemplo ilustrativo")
+    /// A cena encolhe se o lugar for menor que isto.
+    var maxWidth: CGFloat = 240
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 4) {
-            scene
-                .frame(width: 240, height: 135)
+            // Desenhada sempre em 240 × 135 e ampliada ou reduzida inteira: o desenho usa medidas fixas.
+            Color.clear
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .overlay {
+                    GeometryReader { area in
+                        scene
+                            .frame(width: 240, height: 135)
+                            .scaleEffect(area.size.width / 240)
+                            .position(x: area.size.width / 2, y: area.size.height / 2)
+                    }
+                }
+                .frame(maxWidth: maxWidth)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.control))
                 .overlay(RoundedRectangle(cornerRadius: Radius.control).stroke(Color.primary.opacity(0.15)))
             Text(caption).font(.caption2).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        // Numa linha com espaçadores, a cena fica com o tamanho cheio antes deles.
+        .layoutPriority(1)
     }
 
     /// Fotos de exemplo do pacote do app.

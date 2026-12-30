@@ -78,6 +78,35 @@ enum FilesList {
     }
 }
 
+/// Vídeo e linha do tempo com o painel ao lado; expandido, a tabela por cima de tudo.
+struct FilesColumns<Main: View>: View {
+    /// Painel ao lado (não em janela estreita).
+    let side: Bool
+    let expanded: Bool
+    let panel: (_ expanded: Bool) -> FilesPanel
+    @ViewBuilder let main: Main
+
+    var body: some View {
+        HStack(spacing: 0) {
+            main
+            if side {
+                Divider()
+                // Expandido, o painel continua aqui embaixo (coberto): na volta não é refeito.
+                panel(false)
+                    .frame(width: FilesLayout.width)
+            }
+        }
+        .overlay {
+            if expanded { panel(true) }
+        }
+    }
+}
+
+/// A tabela entra um ciclo depois do resto do painel expandido, que aparece na hora.
+private final class TableGate: ObservableObject {
+    @Published var ready = false
+}
+
 /// Arquivos: os gravados no dia, para tocar ou baixar. Ao lado do vídeo ou, expandido, como tabela por cima dele.
 struct FilesPanel: View {
     @ObservedObject var browser: RecordingBrowser
@@ -91,8 +120,15 @@ struct FilesPanel: View {
     /// Clique na barra fina de um baixado.
     let onPlayFrom: (Recording, Date) -> Void
     let onClose: () -> Void
+    // Os de sempre; os testes passam os deles.
+    @ObservedObject var previews = RecordingPreviews.shared
+    var queue = DownloadQueue.shared
+    var dayFormat = AppPreferences.shared.dayFormat
+    /// Lista ao lado escondida sob a tabela: continua montada, mas não responde a nada.
+    var covered = false
 
-    @ObservedObject private var previews = RecordingPreviews.shared
+    @StateObject private var gate = TableGate()
+    @Environment(\.previewBubble) private var bubble
 
     private var list: [Recording] { FilesList.visible(recordings, kind: files.kind) }
 
@@ -102,9 +138,19 @@ struct FilesPanel: View {
             filters
             Divider()
             content
-            DownloadsList()
+            DownloadsList(queue: queue)
         }
         .background(Theme.sidebar)
+        // `disabled` tira o foco do teclado; a opacidade zero, o desenho e as dicas.
+        .opacity(covered ? 0 : 1)
+        .disabled(covered)
+        .allowsHitTesting(!covered)
+        .accessibilityHidden(covered)
+        .onChange(of: covered) {
+            guard covered else { return }
+            files.hovering = false
+            bubble?.hide()
+        }
         // Tipo que não existe no dia novo volta para "Todos" (só depois de a busca acabar).
         .onChange(of: browser.searching) { dropMissingKind() }
         .onChange(of: FilesList.kinds(in: recordings)) { dropMissingKind() }
@@ -120,9 +166,9 @@ struct FilesPanel: View {
     private var header: some View {
         HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("Arquivos").font(.headline)
+                Text("Arquivos").font(AppFont.heading)
                 if let camera {
-                    Text("\(camera.displayName) · \(Self.origin(camera)) · \(AppPreferences.shared.dayFormat.text(browser.day, year: false))")
+                    Text("\(camera.displayName) · \(Self.origin(camera)) · \(dayFormat.text(browser.day, year: false))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -205,13 +251,20 @@ struct FilesPanel: View {
                 if browser.searching {
                     ProgressView().controlSize(.small)
                 } else {
-                    Text(emptyText).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(emptyText).font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
             .padding(Space.l)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if expanded {
-            FilesTable(browser: browser, downloaded: downloaded, files: files, list: list, camera: camera, onPlay: onPlay)
+            if gate.ready {
+                FilesTable(browser: browser, downloaded: downloaded, files: files, list: list, camera: camera,
+                           onPlay: onPlay, queue: queue)
+            } else {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onAppear { DispatchQueue.main.async { [gate] in gate.ready = true } }
+            }
         } else {
             rows
         }
@@ -234,7 +287,7 @@ struct FilesPanel: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, Space.xs)
             }
-            .onHover { files.hovering = $0 }
+            .onHover { files.hovering = $0 && !covered }
             .onDisappear { files.hovering = false }
             .onAppear { if let id = browser.selected { proxy.scrollTo(id) } }
             .onChange(of: browser.selected) {
@@ -242,7 +295,8 @@ struct FilesPanel: View {
                 files.steppedByKey = false
                 if let id = browser.selected, byKey || !files.hovering { proxy.scrollTo(id) }
                 // Só as setas mudam a seleção sem marcar: as outras já tocam (ou não devem tocar do início).
-                if browser.consumeSuppressedPlay() { return }
+                // A marca é gasta mesmo coberta, para não valer na próxima seleção; coberta, a lista não toca nada.
+                if browser.consumeSuppressedPlay() || covered { return }
                 if let recording = list.first(where: { $0.id == browser.selected }) { onPlay(recording) }
             }
         }

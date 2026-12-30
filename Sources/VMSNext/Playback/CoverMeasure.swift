@@ -31,7 +31,7 @@ enum CoverMeasureRules {
 
     /// Há download na fila ou em andamento no equipamento desta câmera.
     static func downloading(_ camera: Camera, jobs: [(device: String, state: RecordingDownload.State)]) -> Bool {
-        let device = "\(camera.host):\(camera.dvripPort)"
+        let device = DeviceTurns.key(camera)
         return jobs.contains { $0.device == device && $0.state.isPending }
     }
 

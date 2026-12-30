@@ -9,6 +9,9 @@ enum DVRIPError: LocalizedError {
     case authFailed
     case device(Int)
     case invalidResponse
+    /// Nada foi tentado: separados de `.connection` para não serem repetidos à toa.
+    case noPassword
+    case unsupported
 
     var errorDescription: String? {
         switch self {
@@ -18,6 +21,9 @@ enum DVRIPError: LocalizedError {
         case .authFailed: return String(localized: "Usuário ou senha incorretos")
         case let .device(code): return String(localized: "A câmera recusou o comando (código \(code))")
         case .invalidResponse: return String(localized: "Resposta inválida da câmera")
+        case .noPassword: return Self.connection(String(localized: "defina a senha da câmera primeiro")).errorDescription
+        case .unsupported:
+            return Self.connection(String(localized: "câmera ONVIF: função só das câmeras Xiongmai")).errorDescription
         }
     }
 

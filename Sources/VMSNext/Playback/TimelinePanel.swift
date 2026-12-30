@@ -181,7 +181,7 @@ struct TimelinePanel: View {
     private var canMeasure: Bool {
         guard let camera, !camera.isOnvif, !browser.photos, !browser.searching, !player.usesDevice,
               measure.progress == nil, covers.phase == .idle, browser.holds(camera),
-              !CoverMeasureRules.downloading(camera, jobs: queue.jobs.map { ($0.device, $0.state) }) else { return false }
+              !CoverMeasureRules.downloading(camera, jobs: queue.turns.map { ($0.device, $0.state) }) else { return false }
         // Os que já estão no Mac não são medidos.
         return !CoverMeasureRules.sample(browser.recordings, saved: savedNames).isEmpty
     }
@@ -189,8 +189,10 @@ struct TimelinePanel: View {
     // MARK: - Resumo, horário e zoom
 
     private var toolRow: some View {
-        HStack(spacing: Space.s) {
-            summaryLine
+        // Contado uma vez por desenho: o texto, a dica e o VoiceOver usam o mesmo.
+        let summary = self.summary
+        return HStack(spacing: Space.s) {
+            summaryLine(summary)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -223,7 +225,7 @@ struct TimelinePanel: View {
 
     /// Com um tipo escolhido e sem espaço para o resumo inteiro, fica só o tipo seguido, para o nome não sumir.
     @ViewBuilder
-    private var summaryLine: some View {
+    private func summaryLine(_ summary: Text) -> some View {
         if let kind = browser.filter.kind {
             ViewThatFits(in: .horizontal) {
                 summary
@@ -236,30 +238,40 @@ struct TimelinePanel: View {
 
     /// "Anterior e próximo seguem …" (com um tipo escolhido) e quantos há de cada tipo no dia.
     private var summary: Text {
-        let counts = Text(Self.daySummary(shown, photos: browser.photos))
+        let counts = Text(DaySummary(shown, photos: browser.photos).text)
         guard let kind = browser.filter.kind else { return counts }
         let follow = Text("Anterior e próximo seguem \(kind.label)").fontWeight(.semibold).foregroundStyle(kind.color)
         return Text("\(follow) · \(counts)")
     }
 
-    static func daySummary(_ recordings: [Recording], photos: Bool) -> String {
-        guard !recordings.isEmpty else { return "" }
-        if photos {
-            let count = recordings.count
-            return count == 1 ? String(localized: "1 foto") : String(localized: "\(count) fotos")
-        }
-        return Recording.Kind.timelineOrder.compactMap { kind -> String? in
-            let count = recordings.filter { $0.kind == kind }.count
-            guard count > 0 else { return nil }
-            let one = count == 1
-            switch kind {
-            case .alarm: return one ? String(localized: "1 alarme") : String(localized: "\(count) alarmes")
-            case .motion: return one ? String(localized: "1 movimento") : String(localized: "\(count) movimentos")
-            case .manual: return one ? String(localized: "1 manual") : String(localized: "\(count) manuais")
-            case .regular: return one ? String(localized: "1 contínua") : String(localized: "\(count) contínuas")
-            case .other: return one ? String(localized: "1 gravação") : String(localized: "\(count) gravações")
+    /// Quantos há de cada tipo, contados numa passada só.
+    struct DaySummary {
+        let text: String
+
+        init(_ recordings: [Recording], photos: Bool) {
+            guard !recordings.isEmpty else {
+                text = ""
+                return
             }
-        }.joined(separator: ", ")
+            if photos {
+                let count = recordings.count
+                text = count == 1 ? String(localized: "1 foto") : String(localized: "\(count) fotos")
+                return
+            }
+            var counts: [Recording.Kind: Int] = [:]
+            for recording in recordings { counts[recording.kind, default: 0] += 1 }
+            text = Recording.Kind.timelineOrder.compactMap { kind -> String? in
+                guard let count = counts[kind] else { return nil }
+                let one = count == 1
+                switch kind {
+                case .alarm: return one ? String(localized: "1 alarme") : String(localized: "\(count) alarmes")
+                case .motion: return one ? String(localized: "1 movimento") : String(localized: "\(count) movimentos")
+                case .manual: return one ? String(localized: "1 manual") : String(localized: "\(count) manuais")
+                case .regular: return one ? String(localized: "1 contínua") : String(localized: "\(count) contínuas")
+                case .other: return one ? String(localized: "1 gravação") : String(localized: "\(count) gravações")
+                }
+            }.joined(separator: ", ")
+        }
     }
 
     /// "Baixados" e miniaturas: sem espaço, um e depois o outro ficam só com ícone e número, e nada sai da janela.
@@ -366,10 +378,18 @@ struct TimelinePanel: View {
                               if let owner = channel ?? camera { tags.removeMoment(moment, camera: owner) }
                           },
                           onToggleKind: { browser.filter.kind = browser.filter.kind == $0 ? nil : $0 },
-                          onChooseChannel: { browser.selectChannel($0) }) { date, row, tolerance in
+                          onChooseChannel: { browser.selectChannel($0) },
+                          secondClickHint: needsSecondClick) { date, row, tolerance in
             if let channel = row?.channel { browser.selectChannel(channel.id) }
             onPlayAt(date, row?.kind, tolerance)
         }
+    }
+
+    /// Trecho já escolhido que não está no Mac neste ponto. Só memória: é chamado a cada movimento do mouse.
+    private func needsSecondClick(_ recording: Recording, camera: Camera, saved: Bool, at point: Date) -> Bool {
+        browser.isChosen(recording.id, camera: camera.id)
+            && !(saved && !downloaded.grew(recording, camera: camera))
+            && PlaybackCache.shared.peek(PlaybackCache.key(recording, camera), covering: point) == nil
     }
 
     private var rows: [TimelineRow] {

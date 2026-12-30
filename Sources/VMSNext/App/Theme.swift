@@ -36,8 +36,12 @@ enum Theme {
     /// e botões por cima da imagem são brancos.
     static let stageColor = hex(0x15171F)
     static let stage = Color(nsColor: stageColor)
-    /// Entre os quadros do mosaico e da coluna.
+    /// Entre os quadros da coluna.
     static let stageGap = Color(nsColor: hex(0x0A0B10))
+    /// Em volta dos vídeos ao vivo: a cor da lista ao lado, a mesma nos quadros, entre eles e onde não há câmera.
+    static let canvas = sidebar
+    /// Texto do banner do Início no tema claro.
+    static let bannerInk = Color(nsColor: hex(0x151A33))
     /// Borda sutil dos cards (bem marcada com "Aumentar contraste").
     static let stroke = dynamic(dark: NSColor.white.withAlphaComponent(0.07), light: NSColor.black.withAlphaComponent(0.08),
                                 darkHighContrast: NSColor.white.withAlphaComponent(0.5),
@@ -49,6 +53,11 @@ enum Theme {
     /// Só como fundo de texto ou ícone branco. No escuro é mais fechado que o `accent`: #4766EC (4,8:1).
     static let accentFill = dynamic(dark: hex(0x4766EC), light: hex(0x3550D8),
                                     darkHighContrast: hex(0x3F5EE0), lightHighContrast: hex(0x2A40B0))
+    /// Caixa de digitar: afundada e com borda que se vê nos dois temas.
+    static let fieldFill = dynamic(dark: hex(0x0A0B10), light: hex(0xFFFFFF))
+    static let fieldStroke = dynamic(dark: NSColor.white.withAlphaComponent(0.18), light: NSColor.black.withAlphaComponent(0.2),
+                                     darkHighContrast: NSColor.white.withAlphaComponent(0.6),
+                                     lightHighContrast: NSColor.black.withAlphaComponent(0.6))
     /// Botões e seletores.
     static let control = dynamic(dark: hex(0x22252E), light: hex(0xEEF0F5))
     /// O escolhido (tela aberta, linha da lista, opção do seletor, botão ligado): fundo, borda e texto.
@@ -73,6 +82,58 @@ enum Theme {
     /// Fundo de card: grafite com um leve brilho no alto, como nos painéis de referência.
     static var cardFill: some ShapeStyle {
         LinearGradient(colors: [surfaceHigh, surface], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// Letras do app. Um tamanho só para textos, listas, campos e botões; o que muda é o peso. Os textos de apoio usam
+/// `.caption` (10) e os títulos de tela, `title`.
+enum AppFont {
+    static let size: CGFloat = 12
+    static let body = Font.system(size: size)
+    /// Nome de seção, de card e de janelinha.
+    static let heading = Font.system(size: size, weight: .semibold)
+    static let title = Font.system(size: 15, weight: .semibold)
+}
+
+/// Linha dos menus laterais (Configurações, Preferências e lista de câmeras): ícone fino, folga e nome.
+enum MenuMetrics {
+    static let icon: CGFloat = 14
+    /// Largura fixa: os nomes começam alinhados, qualquer que seja o desenho do ícone.
+    static let iconWidth: CGFloat = 18
+    static let gap: CGFloat = 10
+    /// O sistema soma 4 pt em cima e embaixo de cada linha.
+    static let row: CGFloat = 24
+}
+
+/// Conteúdo de uma linha de menu lateral.
+struct MenuRow: View {
+    let title: String
+    let icon: String
+
+    var body: some View {
+        HStack(spacing: MenuMetrics.gap) {
+            MenuIcon(name: icon)
+            Text(title).font(AppFont.body).lineLimit(1)
+        }
+        .frame(height: MenuMetrics.row)
+    }
+}
+
+/// Ícone dos menus laterais, com o traço fino. "video" é a câmera do app.
+struct MenuIcon: View {
+    let name: String
+
+    var body: some View {
+        Group {
+            if name == "video" {
+                CameraGlyph(size: MenuMetrics.icon)
+            } else {
+                Image(systemName: name).font(.system(size: MenuMetrics.icon, weight: .light))
+            }
+        }
+        .foregroundStyle(.secondary)
+        .frame(width: MenuMetrics.iconWidth)
+        .accessibilityHidden(true)
     }
 }
 
@@ -110,12 +171,14 @@ final class HoverFlag: ObservableObject {
     @Published var on = false
 }
 
-/// Botão que reage ao mouse: clareia, ganha um fundo leve e cresce um pouco; ao clicar, encolhe.
+/// Botão que reage ao mouse: ganha um fundo leve e cresce um pouco; ao clicar, encolhe.
 struct HoverButtonStyle: ButtonStyle {
     var radius: CGFloat = Radius.control
+    /// Falso nas imagens: só crescem, sem o fundo.
+    var fills = true
 
     func makeBody(configuration: Configuration) -> some View {
-        HoverBody(label: configuration.label, pressed: configuration.isPressed, radius: radius)
+        HoverBody(label: configuration.label, pressed: configuration.isPressed, radius: radius, fills: fills)
     }
 }
 
@@ -123,18 +186,17 @@ private struct HoverBody<Label: View>: View {
     let label: Label
     let pressed: Bool
     let radius: CGFloat
+    var fills = true
     @StateObject private var hover = HoverFlag()
     @Environment(\.isEnabled) private var enabled
-    /// "Reduzir movimento" do macOS: sem crescer, sem brilho e sem animação; só o fundo leve.
+    /// "Reduzir movimento" do macOS: sem crescer e sem animação; só o fundo leve.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let active = hover.on && enabled
         label
-            .background(RoundedRectangle(cornerRadius: radius).fill(Color.primary.opacity(active ? 0.08 : 0)))
-            .brightness(active && !reduceMotion ? 0.06 : 0)
+            .background(RoundedRectangle(cornerRadius: radius).fill(Color.primary.opacity(active && fills ? 0.08 : 0)))
             .scaleEffect(reduceMotion ? 1 : (pressed ? 0.95 : (active ? 1.04 : 1)))
-            .shadow(color: active && !reduceMotion ? Theme.accent.opacity(0.35) : .clear, radius: 8)
             .opacity(enabled ? 1 : 0.4)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: active)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
@@ -145,6 +207,8 @@ private struct HoverBody<Label: View>: View {
 
 extension ButtonStyle where Self == HoverButtonStyle {
     static var hover: HoverButtonStyle { HoverButtonStyle() }
+    /// Miniaturas: só o zoom.
+    static var hoverZoom: HoverButtonStyle { HoverButtonStyle(fills: false) }
 }
 
 /// Botão das barras de baixo (ao vivo e gravações): ícone, texto opcional e destaque quando ligado.
@@ -177,7 +241,7 @@ struct BarIconStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         HoverBody(label: configuration.label
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(tint ?? Color.primary.opacity(0.85))
                     .modifier(BarBox(padding: Space.s, fill: fill ?? Theme.control)),
                   pressed: configuration.isPressed, radius: ControlMetrics.radius)
@@ -211,8 +275,8 @@ struct BarButtonLabel: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.system(size: 17, weight: .semibold)) }
-            if let title { Text(title).font(.system(size: 13, weight: .semibold)) }
+            if let icon { Image(systemName: icon).font(.system(size: 15, weight: .medium)) }
+            if let title { Text(title).font(AppFont.body.weight(.medium)) }
         }
         .foregroundStyle(!active ? Color.primary.opacity(0.85) : tint == nil ? Theme.onSelection : .white)
         .modifier(BarBox(padding: title == nil ? Space.s : Space.m, fill: active ? tint ?? Theme.selection : Theme.control,

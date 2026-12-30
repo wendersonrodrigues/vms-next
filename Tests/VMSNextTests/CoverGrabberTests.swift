@@ -29,10 +29,11 @@ private actor Gate {
 }
 
 @MainActor
-private final class FakeFetch: CoverFetching {
+private final class FakeFetch: RecordingFetching {
     var onProgress: (() -> Void)?
-    var onEnd: ((String?) -> Void)?
+    var onEnd: ((Error?) -> Void)?
     var onResumeFailed: (() -> Void)?
+    let bytesReceived = 0
     let deliver: @MainActor (Data) -> Void
     private(set) var starts = 0
     private(set) var stops = 0
@@ -169,7 +170,7 @@ struct CoverGrabberTests {
         let video = try await bench.video(1)
         let (task, fetch) = try await bench.begin()
         fetch.deliver(video)
-        fetch.onEnd?("erro")
+        fetch.onEnd?(FetchFailure("erro"))
         #expect(isImage(await task.value.outcome))
     }
 
@@ -180,7 +181,7 @@ struct CoverGrabberTests {
         bench.grabber.decode = { _ in await gate.wait(); return nil }
         let (task, fetch) = try await bench.begin()
         fetch.deliver(video)
-        fetch.onEnd?("erro")
+        fetch.onEnd?(FetchFailure("erro"))
         await gate.open()
         #expect(await task.value.outcome == .failed("erro"))
         #expect(await gate.arrivals == 2)
@@ -189,7 +190,7 @@ struct CoverGrabberTests {
     @Test func endWithoutFrameFails() async throws {
         let bench = try Bench()
         let (task, fetch) = try await bench.begin()
-        fetch.onEnd?("erro")
+        fetch.onEnd?(FetchFailure("erro"))
         #expect(await task.value.outcome == .failed("erro"))
         #expect(fetch.waits == 1)
 
@@ -204,11 +205,11 @@ struct CoverGrabberTests {
         let bench = try Bench()
         let (task, fetch) = try await bench.begin()
         fetch.deliver(Data())
-        fetch.onEnd?("erro")
+        fetch.onEnd?(FetchFailure("erro"))
         #expect(await task.value.firstData != nil)
 
         let (other, second) = try await bench.begin()
-        second.onEnd?("erro")
+        second.onEnd?(FetchFailure("erro"))
         #expect(await other.value.firstData == nil)
     }
 
@@ -290,7 +291,7 @@ struct CoverGrabberTests {
         do {
             let (task, fetch) = try await bench.begin()
             released = fetch
-            fetch.onEnd?("erro")
+            fetch.onEnd?(FetchFailure("erro"))
             _ = await task.value
         }
         bench.fetches = []

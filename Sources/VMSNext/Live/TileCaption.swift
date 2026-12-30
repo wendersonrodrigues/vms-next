@@ -11,7 +11,6 @@ struct TileCaption: View {
     }
 
     static let buttonSize: CGFloat = 28
-    private static let height: CGFloat = 52
 
     let title: String
     /// Metade do split que o quadro mostra: põe o ícone da lente antes do nome.
@@ -37,30 +36,38 @@ struct TileCaption: View {
         GeometryReader { proxy in
             let actions = MosaicRules.actions(width: proxy.size.width, hasPTZ: hasPTZ, hasSound: audio != nil)
             HStack(alignment: .center, spacing: 0) {
-                names.allowsHitTesting(false)
-                Spacer(minLength: 0)
-                // A identidade por ação mantém o alto-falante montado quando os outros entram ou saem.
-                ForEach(actions, id: \.self) { action in
-                    let visible = showsButtons || (action == .sound && soundOn)
-                    button(action)
-                        .opacity(visible ? 1 : 0)
-                        .allowsHitTesting(visible)
+                names
+                    .padding(.horizontal, Space.s)
+                    .background(Self.box.opacity(showsName || recording ? 1 : 0))
+                    .allowsHitTesting(false)
+                Spacer(minLength: Space.xs)
+                HStack(spacing: 0) {
+                    // A identidade por ação mantém o alto-falante montado quando os outros entram ou saem.
+                    ForEach(actions, id: \.self) { action in
+                        let visible = showsButtons || (action == .sound && soundOn)
+                        button(action)
+                            .opacity(visible ? 1 : 0)
+                            .allowsHitTesting(visible)
+                    }
+                }
+                .background(alignment: .trailing) {
+                    // Só com o som ligado, o fundo encolhe até o alto-falante.
+                    Self.box
+                        .frame(width: showsButtons ? nil : Self.buttonSize)
+                        .opacity(showsButtons || soundOn ? 1 : 0)
                 }
             }
-            .padding(.leading, Space.s)
-            .padding(.trailing, Space.xs)
-            .padding(.bottom, Space.xxs)
+            .padding(Space.xs)
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
         }
-        .frame(height: Self.height)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom)
-            .opacity(showsName || showsButtons || recording || soundOn ? 1 : 0)
-            .allowsHitTesting(false))
+        .frame(height: Self.buttonSize + 2 * Space.xs)
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsButtons)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsName)
     }
+
+    private static var box: some View { RoundedRectangle(cornerRadius: Radius.small).fill(.black.opacity(0.65)) }
 
     private var soundOn: Bool { audio.map { focus.owner == $0.id } ?? false }
 
@@ -88,7 +95,7 @@ struct TileCaption: View {
             HStack(spacing: 5) {
                 if let icon = part.icon { Image(systemName: icon).font(.system(size: 12)) }
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(AppFont.heading)
                     .lineLimit(1)
             }
             .accessibilityHidden(true)
@@ -161,7 +168,7 @@ private struct TileButtonBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 13, weight: .semibold))
+            .font(AppFont.heading)
             .frame(width: TileCaption.buttonSize, height: TileCaption.buttonSize)
             .background(RoundedRectangle(cornerRadius: Radius.small)
                 .fill(active ? tint : Color.white.opacity(hover.on ? 0.18 : 0)))

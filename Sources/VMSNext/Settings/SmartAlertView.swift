@@ -90,10 +90,10 @@ final class SmartAlertModel: SettingsDraft {
         Spec(key: "EventLatch", title: String(localized: "Intervalo entre alarmes"), original: "Intervalo",
              detail: String(localized: "Tempo mínimo entre dois alarmes seguidos. Evita uma enxurrada de avisos."), group: .notify),
         Spec(key: "RecordLatch", title: String(localized: "Continuar gravando por"), original: "Record Delay",
-             detail: String(localized: "Segundos de gravação depois que o movimento termina (de 10 a 300)."), group: .record,
+             detail: String(localized: "Quanto tempo a gravação continua depois que o movimento termina."), group: .record,
              range: 10 ... 300),
         Spec(key: "AlarmOutLatch", title: String(localized: "Manter a saída ligada por"), original: "Atraso",
-             detail: String(localized: "Segundos que a sirene/relé fica ligada depois do alarme."), group: .external),
+             detail: String(localized: "Quanto tempo a sirene ou o relé fica ligado depois do alarme."), group: .external),
         Spec(key: "Dejitter", title: String(localized: "Filtro de oscilação"), original: "Dejitter",
              detail: String(localized: "Ignora disparos muito curtos. 0 = desligado."), group: .legacy, range: 0 ... 60),
         Spec(key: "CheckDiskInterval", title: String(localized: "Repetir o aviso a cada"), original: "Timed Alarm",
@@ -568,7 +568,7 @@ struct SmartAlertView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
@@ -585,37 +585,40 @@ struct SmartAlertView: View {
         }
     }
 
+    private enum HumanItem: Hashable { case enabled, sensitivity, track, rule }
+
+    private var humanItems: [HumanItem] {
+        [.enabled] + (model.hasHumanSensitivity ? [.sensitivity] : []) + (model.hasShowTrack ? [.track] : [])
+            + (model.hasShowRule ? [.rule] : [])
+    }
+
     private var humanSection: some View {
         Section("Detecção de pessoas") {
-            Toggle(isOn: $model.humanEnabled) {
-                FieldLabel(String(localized: "Detectar pessoas"), original: "HumanoidDetect",
-                           detail: String(localized: "Só dispara quando reconhece o formato de uma pessoa. Gera bem menos alarmes falsos que a detecção de movimento."))
-            }
-            if model.hasHumanSensitivity {
-                Picker(selection: $model.humanSensitivity) {
-                    ForEach(model.humanSensitivityOptions, id: \.self) { value in
-                        Text([1: String(localized: "Baixa"), 2: String(localized: "Média"), 3: String(localized: "Alta")][value] ?? String(localized: "Nível \(value)")).tag(value)
+            FieldPairs(humanItems) { item in
+                switch item {
+                case .enabled:
+                    CompactToggle(String(localized: "Detectar pessoas"), isOn: $model.humanEnabled,
+                                  detail: String(localized: "Só dispara quando reconhece o formato de uma pessoa. Gera bem menos alarmes falsos que a detecção de movimento."))
+                case .sensitivity:
+                    CompactPicker(String(localized: "Sensibilidade"), selection: $model.humanSensitivity,
+                                  detail: String(localized: "Mais alta reconhece pessoas mais longe ou parcialmente escondidas, mas erra mais.")) {
+                        ForEach(model.humanSensitivityOptions, id: \.self) { value in
+                            Text([1: String(localized: "Baixa"), 2: String(localized: "Média"), 3: String(localized: "Alta")][value] ?? String(localized: "Nível \(value)")).tag(value)
+                        }
                     }
-                } label: {
-                    FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta reconhece pessoas mais longe ou parcialmente escondidas, mas erra mais."))
-                }
-            }
-            if model.hasShowTrack {
-                Toggle(isOn: $model.showTrack) {
-                    FieldLabel(String(localized: "Mostrar rastro"), original: "Mostrar traços",
-                               detail: String(localized: "Desenha uma moldura e o caminho da pessoa no vídeo ao vivo."))
-                }
-            }
-            if model.hasShowRule {
-                Toggle(isOn: $model.showRule) {
-                    FieldLabel(String(localized: "Mostrar área/linha no vídeo"), original: "ShowRule",
-                               detail: String(localized: "Exibe a área ou linha de aviso desenhada sobre a imagem."))
+                case .track:
+                    CompactToggle(String(localized: "Mostrar rastro"), isOn: $model.showTrack,
+                                  detail: String(localized: "Desenha uma moldura e o caminho da pessoa no vídeo ao vivo."))
+                case .rule:
+                    CompactToggle(String(localized: "Mostrar área/linha no vídeo"), isOn: $model.showRule,
+                                  detail: String(localized: "Exibe a área ou linha de aviso desenhada sobre a imagem."))
                 }
             }
             if let summary = model.ruleSummary {
                 LabeledContent {
                     HStack {
                         Text(summary).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Button("Desenhar…") { model.beginRuleEditing() }
                     }
                 } label: {
@@ -628,14 +631,14 @@ struct SmartAlertView: View {
 
     private var motionSection: some View {
         Section("Detecção de movimento") {
-            Toggle(isOn: $model.motionEnabled) {
-                FieldLabel(String(localized: "Detectar movimento"), original: "Habilitar",
-                           detail: String(localized: "Dispara com qualquer mudança na imagem (pessoas, carros, animais, sombras, chuva). Precisa estar ligado para as ações abaixo funcionarem."))
-            }
-            Picker(selection: $model.motionLevel) {
-                ForEach(model.levelOptions, id: \.self) { Text(SmartAlertModel.levelNames[$0] ?? String(localized: "Nível \($0)")).tag($0) }
-            } label: {
-                FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta dispara com movimentos menores, mas aumenta os alarmes falsos."))
+            FieldPair {
+                CompactToggle(String(localized: "Detectar movimento"), isOn: $model.motionEnabled,
+                              detail: String(localized: "Dispara com qualquer mudança na imagem (pessoas, carros, animais, sombras, chuva). Precisa estar ligado para as ações abaixo funcionarem."))
+            } second: {
+                CompactPicker(String(localized: "Sensibilidade"), selection: $model.motionLevel,
+                              detail: String(localized: "Mais alta dispara com movimentos menores, mas aumenta os alarmes falsos.")) {
+                    ForEach(model.levelOptions, id: \.self) { Text(SmartAlertModel.levelNames[$0] ?? String(localized: "Nível \($0)")).tag($0) }
+                }
             }
         }
     }
@@ -646,18 +649,9 @@ struct SmartAlertView: View {
         let delays = model.delays(in: group)
         if !actions.isEmpty || !delays.isEmpty {
             Section("Ao detectar · \(group.title.lowercased())") {
-                ForEach(actions, id: \.wrappedValue.id) { $action in
-                    Toggle(isOn: $action.isOn) {
-                        FieldLabel(action.spec.title, original: action.spec.original, detail: action.spec.detail)
-                    }
-                }
-                ForEach(delays, id: \.wrappedValue.id) { $delay in
-                    Stepper(value: $delay.seconds, in: delay.spec.range) {
-                        FieldLabel("\(delay.spec.title): \(delay.seconds) s", original: delay.spec.original, detail: delay.spec.detail)
-                    }
-                }
+                AlertRows(actions: actions, delays: delays)
                 // Sempre à vista (apagadas com o aviso sonoro desligado), para a escolha da voz ser fácil de achar.
-                if group == .notify { voiceRows.disabled(!model.voiceEnabled) }
+                if group == .notify { voiceRows }
                 if group == .external, let link = model.ptzLink,
                    model.actions.contains(where: { $0.spec.key == "PtzEnable" && $0.isOn }) {
                     PTZLinkRow(link: Binding(get: { link }, set: { model.ptzLink = $0 }))
@@ -666,25 +660,32 @@ struct SmartAlertView: View {
         }
     }
 
-    /// Qual voz a câmera toca e de quanto em quanto tempo (aparece com "Aviso sonoro na câmera" ligado).
-    @ViewBuilder
+    private enum VoiceItem: Hashable { case type, interval }
+
+    /// Qual voz a câmera toca e de quanto em quanto tempo (apagadas com "Aviso sonoro na câmera" desligado).
     private var voiceRows: some View {
-        if let type = model.voiceType, !model.voices.isEmpty {
-            Picker(selection: Binding(get: { type }, set: { model.voiceType = $0 })) {
-                ForEach(model.voices, id: \.id) { Text($0.name).tag($0.id) }
-                if !model.voices.contains(where: { $0.id == type }) { Text(String(localized: "Outra (\(type))")).tag(type) }
-            } label: {
-                FieldLabel(String(localized: "Voz do aviso"), original: "VoiceType",
-                           detail: model.voiceEnabled ? String(localized: "O som que a câmera toca pelo alto-falante quando detecta.")
-                                                      : String(localized: "Ligue \"Aviso sonoro na câmera\" acima para escolher a voz."),
-                           pinned: !model.voiceEnabled)
-            }
-        }
-        if let interval = model.voiceInterval {
-            Stepper(value: Binding(get: { interval }, set: { model.voiceInterval = $0 }), in: 0 ... 600) {
-                FieldLabel(interval == 0 ? String(localized: "Repetir a voz: sem repetir") : String(localized: "Repetir a voz a cada \(interval) s"),
-                           original: "VoiceTipInterval",
-                           detail: String(localized: "Enquanto o alarme continuar, a câmera repete a voz nesse intervalo. 0 = toca uma vez."))
+        let hasType = model.voiceType != nil && !model.voices.isEmpty
+        let items: [VoiceItem] = (hasType ? [.type] : []) + (model.voiceInterval != nil ? [.interval] : [])
+        // O nome de uma voz é comprido: em par só na janela larga, para não aparecer cortado.
+        return FieldPairs(items, twoFrom: CompactLayout.longPair) { item in
+            switch item {
+            case .type:
+                let type = model.voiceType ?? 0
+                CompactPicker(String(localized: "Voz do aviso"),
+                              selection: Binding(get: { type }, set: { model.voiceType = $0 }),
+                              detail: model.voiceEnabled ? String(localized: "O som que a câmera toca pelo alto-falante quando detecta.")
+                                  : String(localized: "Ligue \"Aviso sonoro na câmera\" acima para escolher a voz."),
+                              pinned: !model.voiceEnabled) {
+                    ForEach(model.voices, id: \.id) { Text($0.name).tag($0.id) }
+                    if !model.voices.contains(where: { $0.id == type }) { Text(String(localized: "Outra (\(type))")).tag(type) }
+                }
+                .disabled(!model.voiceEnabled)
+            case .interval:
+                NumberBox(String(localized: "Repetir a voz a cada"),
+                          value: Binding(get: { model.voiceInterval ?? 0 }, set: { model.voiceInterval = $0 }), in: 0 ... 600,
+                          unit: "s",
+                          detail: String(localized: "Enquanto o alarme continuar, a câmera repete a voz nesse intervalo. 0 = toca uma vez."))
+                    .disabled(!model.voiceEnabled)
             }
         }
     }
@@ -714,16 +715,41 @@ struct SmartAlertView: View {
         if !actions.isEmpty || !delays.isEmpty {
             Section {
                 DisclosureGroup("Opções avançadas") {
-                    ForEach(actions, id: \.wrappedValue.id) { $action in
-                        Toggle(isOn: $action.isOn) {
-                            FieldLabel(action.spec.title, original: action.spec.original, detail: action.spec.detail)
-                        }
-                    }
-                    ForEach(delays, id: \.wrappedValue.id) { $delay in
-                        Stepper(value: $delay.seconds, in: delay.spec.range) {
-                            FieldLabel("\(delay.spec.title): \(delay.seconds) s", original: delay.spec.original, detail: delay.spec.detail)
-                        }
-                    }
+                    AlertRows(actions: actions, delays: delays)
+                }
+            }
+        }
+    }
+}
+
+/// Uma linha de ação ou de tempo do alarme. O tipo entra na identidade: uma ação e um tempo nunca se confundem
+/// ("Tirar foto" já apareceu duas vezes no lugar de "Continuar gravando por").
+enum AlertItem: Hashable {
+    case action(String)
+    case delay(String)
+
+    static func list(actions: [String], delays: [String]) -> [AlertItem] {
+        actions.map(AlertItem.action) + delays.map(AlertItem.delay)
+    }
+}
+
+/// Ações do alarme e depois os tempos, em duas colunas.
+struct AlertRows: View {
+    let actions: [Binding<SmartAlertModel.Action>]
+    let delays: [Binding<SmartAlertModel.Delay>]
+
+    var body: some View {
+        FieldPairs(AlertItem.list(actions: actions.map(\.wrappedValue.id), delays: delays.map(\.wrappedValue.id))) { item in
+            switch item {
+            case let .action(id):
+                if let action = actions.first(where: { $0.wrappedValue.id == id }) {
+                    let spec = action.wrappedValue.spec
+                    CompactToggle(spec.title, isOn: action.isOn, detail: spec.detail)
+                }
+            case let .delay(id):
+                if let delay = delays.first(where: { $0.wrappedValue.id == id }) {
+                    let spec = delay.wrappedValue.spec
+                    NumberBox(spec.title, value: delay.seconds, in: spec.range, unit: "s", detail: spec.detail)
                 }
             }
         }
@@ -735,18 +761,18 @@ struct PTZLinkRow: View {
     @Binding var link: SmartAlertModel.PTZLink
 
     var body: some View {
-        Picker(selection: $link.type) {
-            ForEach(SmartAlertModel.ptzLinkTypes, id: \.value) { Text($0.label).tag($0.value) }
-            if !SmartAlertModel.ptzLinkTypes.contains(where: { $0.value == link.type }) {
-                Text(link.type).tag(link.type)
+        FieldPair {
+            CompactPicker(String(localized: "Ação da PTZ"), selection: $link.type,
+                          detail: String(localized: "O que a câmera PTZ faz quando o alarme dispara.")) {
+                ForEach(SmartAlertModel.ptzLinkTypes, id: \.value) { Text($0.label).tag($0.value) }
+                if !SmartAlertModel.ptzLinkTypes.contains(where: { $0.value == link.type }) {
+                    Text(link.type).tag(link.type)
+                }
             }
-        } label: {
-            FieldLabel(String(localized: "Ação da PTZ"), original: "Ativação de PTZ",
-                       detail: String(localized: "O que a câmera PTZ faz quando o alarme dispara."))
-        }
-        if link.type != "None" {
-            Stepper(value: $link.number, in: 0 ... 255) {
-                FieldLabel(link.type == "Preset" ? String(localized: "Número do preset: \(link.number)") : String(localized: "Número: \(link.number)"))
+        } second: {
+            if link.type != "None" {
+                NumberBox(link.type == "Preset" ? String(localized: "Número do preset") : String(localized: "Número"),
+                          value: $link.number, in: 0 ... 255)
             }
         }
     }

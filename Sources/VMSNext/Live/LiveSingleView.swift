@@ -71,7 +71,7 @@ struct LiveSingleView: View {
                         fullscreen: fullscreen, onFullscreen: onFullscreen)
             }
         }
-        .background(Theme.stage)
+        .background(Theme.canvas)
         .liveConnection(lease, camera: camera, quality: quality, part: part, ptz: ptzSupport, talk: talkSupport)
         // Outra lente da mesma câmera: só muda o que está na tela, sem reconectar.
         .onChange(of: part) { lens.listChanged(cameraID: camera.id, part: part) }

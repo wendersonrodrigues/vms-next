@@ -281,8 +281,6 @@ final class WiFiModel: SettingsDraft {
 
 struct WiFiView: View {
     @StateObject private var model: WiFiModel
-    @EnvironmentObject private var store: CameraStore
-    @EnvironmentObject private var unsaved: UnsavedChanges
 
     init(camera: Camera) {
         _model = StateObject(wrappedValue: WiFiModel(camera: camera))
@@ -293,36 +291,45 @@ struct WiFiView: View {
             if model.loading {
                 ProgressView("Lendo da câmera…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Form {
-                    currentSection
-                    networksSection
-                    if let chosen = model.chosen { switchSection(chosen) }
-                    statusSection
-                    if let error = model.error {
-                        Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning) }
-                    }
-                }
-                .formStyle(.grouped)
+                WiFiForm(model: model)
             }
             Divider()
             SettingsFooter(model)
         }
         .task { await model.load() }
     }
+}
+
+struct WiFiForm: View {
+    @ObservedObject var model: WiFiModel
+    @EnvironmentObject private var store: CameraStore
+    @EnvironmentObject private var unsaved: UnsavedChanges
+
+    var body: some View {
+        Form {
+            currentSection
+            networksSection
+            if let chosen = model.chosen { switchSection(chosen) }
+            statusSection
+            if let error = model.error {
+                Section { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning) }
+            }
+        }
+        .pageForm()
+    }
 
     private var currentSection: some View {
         Section("Rede atual") {
             if model.configLoaded {
-                Toggle(isOn: $model.wantEnabled) {
-                    FieldLabel(String(localized: "Wi-Fi ligado"), original: "Habilitar",
-                               detail: String(localized: "Câmeras ligadas no cabo de rede (RJ-45) podem ficar com o Wi-Fi desligado."))
-                }
-                if model.dhcp != nil {
-                    Toggle(isOn: $model.wantDHCP) {
-                        FieldLabel(String(localized: "IP automático no Wi-Fi (DHCP)"), original: "DHCP",
-                                   detail: String(localized: "O roteador escolhe o IP do Wi-Fi da câmera. Desligado, ela usa o IP fixo abaixo."))
+                FieldPair {
+                    CompactToggle(String(localized: "Wi-Fi ligado"), isOn: $model.wantEnabled,
+                                  detail: String(localized: "Câmeras ligadas no cabo de rede (RJ-45) podem ficar com o Wi-Fi desligado."))
+                } second: {
+                    if model.dhcp != nil {
+                        CompactToggle(String(localized: "IP automático no Wi-Fi (DHCP)"), isOn: $model.wantDHCP,
+                                      detail: String(localized: "O roteador escolhe o IP do Wi-Fi da câmera. Desligado, ela usa o IP fixo abaixo."))
+                            .disabled(!model.wantEnabled)
                     }
-                    .disabled(!model.wantEnabled)
                 }
                 if model.applyProblem == nil, model.onRecorderNetwork, !model.wantEnabled, model.enabled {
                     Text("Se o NVR recebe esta câmera pela rede Wi-Fi dele, ele para de gravá-la com o Wi-Fi desligado. Pelo cabo, nada muda.")
@@ -331,10 +338,25 @@ struct WiFiView: View {
             } else {
                 LabeledContent(String(localized: "Wi-Fi")) { Text(String(localized: "Não informado")) }
             }
-            LabeledContent(String(localized: "Rede (SSID)")) { Text(model.currentSSID ?? "—").textSelection(.enabled) }
-            LabeledContent(String(localized: "IP no Wi-Fi")) { Text(model.wifiIP ?? "—").textSelection(.enabled) }
-            if let mask = model.wifiMask { LabeledContent(String(localized: "Máscara")) { Text(mask).textSelection(.enabled) } }
-            if let gateway = model.wifiGateway { LabeledContent(String(localized: "Gateway")) { Text(gateway).textSelection(.enabled) } }
+            FieldPair(twoFrom: CompactLayout.longPair) {
+                CompactInfo(String(localized: "Rede (SSID)"), value: model.currentSSID ?? "—")
+            } second: {
+                CompactInfo(String(localized: "IP no Wi-Fi"), value: model.wifiIP ?? "—")
+            }
+            // Sem a máscara, o gateway ocupa o lugar dela.
+            if model.wifiMask != nil || model.wifiGateway != nil {
+                FieldPair(twoFrom: CompactLayout.longPair) {
+                    if let mask = model.wifiMask {
+                        CompactInfo(String(localized: "Máscara"), value: mask)
+                    } else if let gateway = model.wifiGateway {
+                        CompactInfo(String(localized: "Gateway"), value: gateway)
+                    }
+                } second: {
+                    if model.wifiMask != nil, let gateway = model.wifiGateway {
+                        CompactInfo(String(localized: "Gateway"), value: gateway)
+                    }
+                }
+            }
             if model.onRecorderNetwork {
                 Label("Esta câmera está na rede Wi-Fi do NVR. Se o NVR a cadastrou por essa rede (e não pelo cabo), é por ela que ele recebe e grava o vídeo.", systemImage: "externaldrive.connected.to.line.below")
                     .font(.caption).foregroundStyle(.secondary)
@@ -428,6 +450,8 @@ struct WiFiView: View {
                     Text("Ao trocar, a conexão cai. Com a senha errada a câmera fica fora da rede até você ligar um cabo de rede nela (ou segurar o reset).")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("Entendi, a senha está certa", isOn: $model.understoodRisk)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
                 }
             }
             HStack {

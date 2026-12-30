@@ -19,7 +19,7 @@ struct ModeSwitchHint: View {
             Image(systemName: symbol)
                 .font(.system(size: 54, weight: .light))
             Text(text)
-                .font(.headline)
+                .font(AppFont.heading)
                 .multilineTextAlignment(.center)
         }
         .foregroundStyle(.white)

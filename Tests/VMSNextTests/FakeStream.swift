@@ -51,6 +51,12 @@ enum FakeStream {
     }
 }
 
+/// Erro de uma busca falsa, com o texto que o teste quer ver.
+struct FetchFailure: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
 extension FakeStream {
     /// Fluxo com H.264 de verdade (320×240, 15 quadros por segundo, um quadro-chave por segundo).
     @MainActor

@@ -16,13 +16,10 @@ struct FieldLabel: View {
 
     var body: some View {
         if let detail, !pinned {
-            HStack(spacing: Space.xs) {
-                Text(title)
-                InfoTip(text: detail)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityHint(detail)
+            InfoTitle(title: title, info: detail)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityHint(detail)
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -76,36 +73,6 @@ struct SectionTitle: View {
     }
 }
 
-/// ⓘ ao lado de um ajuste: a explicação aparece ao parar o mouse em cima ou ao clicar.
-struct InfoTip: View {
-    let text: String
-
-    @StateObject private var hover = HoverFlag()
-    @StateObject private var shown = HoverFlag()
-
-    var body: some View {
-        Image(systemName: "info.circle")
-            .font(.system(size: 12))
-            .foregroundStyle(hover.on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary))
-            .frame(width: 20, height: 18)
-            .contentShape(Rectangle())
-            .onHover { hover.on = $0 }
-            .onTapGesture { shown.on = true }
-            // A pequena espera evita uma fila de balões ao atravessar a tela com o mouse.
-            .task(id: hover.on) {
-                try? await Task.sleep(for: .milliseconds(hover.on ? 250 : 100))
-                if !Task.isCancelled, shown.on != hover.on { shown.on = hover.on }
-            }
-            .popover(isPresented: $shown.on, arrowEdge: .top) {
-                Text(text)
-                    .frame(width: 280, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(Space.m)
-            }
-            .accessibilityHidden(true)
-    }
-}
-
 /// Grupos da coluna de categorias das Configurações.
 enum SettingsGroup: String, CaseIterable {
     /// NVR: as câmeras de cada canal, o modo e o estado dos canais (vem antes, é o que mais se usa no NVR).
@@ -116,8 +83,37 @@ enum SettingsGroup: String, CaseIterable {
     case device = "Equipamento"
 }
 
-/// Rodapé das telas de configuração que gravam no equipamento: aviso ou motivo do bloqueio à esquerda e
-/// Diagnóstico…, Recarregar e Salvar à direita, sempre nessa ordem (Salvar é a ação principal, com Return).
+/// Diagnóstico… e Recarregar (⌘R) do rodapé, só com o ícone; o nome vai na dica e no VoiceOver.
+struct FooterTools: View {
+    let disabled: Bool
+    /// Sem diagnóstico na tela (Versão), fica só o Recarregar.
+    var diagnose: (() -> Void)?
+    let reload: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.xs) {
+            if let diagnose {
+                Button(action: diagnose) { Image(systemName: "stethoscope") }
+                    .help("Diagnóstico…")
+                    .accessibilityLabel("Diagnóstico…")
+            }
+            Button {
+                // ⌘R não tira o foco: fecha a caixa antes, para o que for lido aparecer nela.
+                NumberEntry.commit()
+                reload()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .keyboardShortcut("r")
+            .help("Recarregar (⌘R)")
+            .accessibilityLabel("Recarregar")
+        }
+        .disabled(disabled)
+    }
+}
+
+/// Rodapé das telas de configuração que gravam no equipamento: Diagnóstico… e Recarregar em ícones, depois o
+/// aviso ou motivo do bloqueio, e Salvar à direita (é a ação principal, com Return).
 /// Também cuida da confirmação antes de gravar e da folha do diagnóstico.
 struct SettingsFooter<Model: SettingsDraft>: View {
     @ObservedObject private var model: Model
@@ -132,47 +128,45 @@ struct SettingsFooter<Model: SettingsDraft>: View {
     }
 
     var body: some View {
-        HStack {
-            if state.otherScreenChanged {
-                Label("Esta configuração mudou em outra tela. Recarregue antes de salvar.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let reason = model.blockReason {
-                Label(reason, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let notice = model.notice {
-                Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let hint = model.saveHint {
-                Text(hint).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if model.hasChanges {
-                Text("Há alterações não salvas").font(.callout).foregroundStyle(.secondary)
-            }
-            Button("Diagnóstico…") { Task { model.diagnosticText = await model.diagnostic() } }
-                .disabled(model.busy)
-            Button("Recarregar") {
+        HStack(spacing: Space.s) {
+            FooterTools(disabled: model.busy) {
+                Task { model.diagnosticText = await model.diagnostic() }
+            } reload: {
                 state.otherScreenChanged = false
                 Task { await model.load() }
             }
-                .keyboardShortcut("r")
-                .disabled(model.busy)
-            Button("Salvar") {
+            // O aviso tem a vez na largura: a janela menor não pode espremê-lo.
+            message
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+            if model.hasChanges {
+                // Com aviso ao lado, quebra em duas linhas para sobrar largura para ele.
+                Text("Há alterações não salvas").font(AppFont.body).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: hasMessage ? 100 : nil, alignment: .trailing)
+                    .fixedSize()
+            }
+            Button {
+                // Uma caixa ainda em edição entra com o valor já ajustado, e as travas valem de novo para ele.
+                NumberEntry.commit()
+                guard model.canSave, model.blockReason == nil else { return }
                 if let prompt = model.savePrompt {
                     state.prompt = prompt
                 } else {
                     save()
                 }
+            } label: {
+                Label("Salvar", systemImage: "checkmark")
             }
+            .fixedSize()
             // Com o foco na busca, Return não pode gravar nada no equipamento.
             .keyboardShortcut(searching ? nil : .defaultAction)
             .buttonStyle(.appProminent)
             .disabled(!model.canSave || model.busy || model.blockReason != nil || state.otherScreenChanged)
         }
         .padding(Space.m)
+        .pageColumn()
         .confirmationDialog(state.prompt?.title ?? "", isPresented: Binding(
             get: { state.prompt != nil }, set: { if !$0 { state.prompt = nil } }
         ), presenting: state.prompt) { prompt in
@@ -190,6 +184,25 @@ struct SettingsFooter<Model: SettingsDraft>: View {
         // Uma leitura que terminou (por qualquer caminho) destrava o Salvar.
         .onChange(of: model.busy) { _, busy in
             if !busy, !model.hasChanges { state.otherScreenChanged = false }
+        }
+    }
+
+    private var hasMessage: Bool {
+        state.otherScreenChanged || model.blockReason != nil || model.notice != nil || model.saveHint != nil
+    }
+
+    @ViewBuilder private var message: some View {
+        if state.otherScreenChanged {
+            Label("Esta configuração mudou em outra tela. Recarregue antes de salvar.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(Theme.warning)
+        } else if let reason = model.blockReason {
+            Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+        } else if let notice = model.notice {
+            Label(notice, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.success)
+        } else if let hint = model.saveHint {
+            Text(hint).font(AppFont.body).foregroundStyle(.secondary)
+        } else {
+            Color.clear.frame(height: 0)
         }
     }
 

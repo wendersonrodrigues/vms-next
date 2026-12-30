@@ -14,6 +14,8 @@ final class PreviewBubble: ObservableObject {
         var anchor: CGPoint
         var time: Date
         var picture: RecordingPreviews.Picture?
+        /// O que o clique faz aqui, quando não é o esperado.
+        var hint: String?
     }
 
     @Published private(set) var shown: Shown?
@@ -30,12 +32,14 @@ final class PreviewBubble: ObservableObject {
 
     /// `recording` nil (ou sem câmera) = só o horário. `cover`: a capa já à vista na miniatura, mostrada na hora e sem
     /// buscar mais nada.
-    func show(at anchor: CGPoint, time: Date, recording: Recording?, camera: Camera?, cover: NSImage? = nil) {
+    func show(at anchor: CGPoint, time: Date, recording: Recording?, camera: Camera?, cover: NSImage? = nil,
+              hint: String? = nil) {
         let second = Int(time.timeIntervalSince1970.rounded(.down))
         let next = "\(camera?.id.uuidString ?? "")|\(recording?.id ?? "")|\(second)|\(cover != nil)"
         if next == request, var current = shown {
             current.anchor = anchor
             current.time = time
+            current.hint = hint
             if current != shown { shown = current }
             return
         }
@@ -49,7 +53,7 @@ final class PreviewBubble: ObservableObject {
             picture = previews.remembered(recording, camera: camera, at: time)
         }
         // A imagem de outro ponto nunca fica com o horário novo.
-        shown = Shown(anchor: anchor, time: time, picture: picture)
+        shown = Shown(anchor: anchor, time: time, picture: picture, hint: hint)
         guard picture == nil, let recording, let camera else { return }
         task = Task { [previews] in
             try? await Task.sleep(for: Self.pause)
@@ -141,6 +145,9 @@ struct PreviewBubbleLayer: View {
             Text(shown.time.formatted(date: .omitted, time: .standard))
                 .font(.caption2.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.white)
+            if let hint = shown.hint {
+                Text(hint).font(.caption2).foregroundStyle(.white.opacity(0.85))
+            }
         }
         .padding(Space.xs)
         .background(RoundedRectangle(cornerRadius: Radius.small).fill(.black))

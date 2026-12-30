@@ -149,6 +149,11 @@ final class CachedSegment: @unchecked Sendable {
         }
     }
 
+    /// Um download pedido outra vez depois de faltar espaço: volta a aceitar a continuação.
+    func reopen() {
+        lock.withLock { if current == .noSpace, !discarded { current = .stopped } }
+    }
+
     /// Apaga o arquivo do disco. Quem já está com o trecho aberto continua lendo.
     func discard() {
         lock.withLock {

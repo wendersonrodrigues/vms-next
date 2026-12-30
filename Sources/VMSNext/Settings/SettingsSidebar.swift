@@ -2,9 +2,10 @@ import SwiftUI
 
 /// Medidas e regras da tela de Configurações.
 enum SettingsLayout {
-    static let sidebar: CGFloat = 236
-    /// Largura máxima do conteúdo de uma categoria.
-    static let content: CGFloat = 760
+    static let sidebar: CGFloat = 244
+    /// Largura máxima do conteúdo de uma categoria: acompanha a janela e, numa tela enorme, fica no meio, para o
+    /// nome do ajuste não se afastar demais do valor.
+    static let content: CGFloat = 1200
 
     /// Janela estreita: a lista de equipamentos se recolhe para as categorias caberem.
     static func squeezesList(windowWidth: CGFloat) -> Bool { windowWidth < 980 }
@@ -61,7 +62,7 @@ struct SettingsSidebar: View {
                 Image(systemName: target.icon).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(target.kindLabel).font(.caption).foregroundStyle(.secondary)
-                    Text(target.title).font(.headline).lineLimit(2)
+                    Text(target.title).font(AppFont.heading).lineLimit(2)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -105,11 +106,7 @@ struct SettingsSidebar: View {
                 if !items.isEmpty {
                     Section(LocalizedStringKey(group.rawValue)) {
                         ForEach(items) { item in
-                            Label {
-                                Text(item.title)
-                            } icon: {
-                                Image(systemName: item.icon).foregroundStyle(.secondary)
-                            }
+                            MenuRow(title: item.title, icon: item.icon)
                             .help(item.subtitle)
                             .tag(item)
                             .rowSelection(item == current)

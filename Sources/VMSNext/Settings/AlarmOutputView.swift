@@ -144,7 +144,7 @@ struct AlarmOutputView: View {
                 Form {
                     ForEach($model.outputs) { $output in
                         Section {
-                            Picker(selection: $output.mode) {
+                            OptionList(title: String(localized: "Modo"), selection: $output.mode) {
                                 ForEach(model.options(for: output), id: \.value) { option in
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(option.label)
@@ -155,17 +155,13 @@ struct AlarmOutputView: View {
                                     .help(option.detail)
                                     .tag(option.value)
                                 }
-                            } label: {
-                                FieldLabel(String(localized: "Modo"), original: "Modo de alarme")
                             }
-                            .pickerStyle(.radioGroup)
                             if output.hasState {
-                                Toggle(isOn: $output.isOn) {
-                                    FieldLabel(String(localized: "Ligada agora"), original: "Estado",
-                                               detail: output.mode == "MANUAL"
-                                                   ? String(localized: "A saída liga ou desliga assim que você salvar.")
-                                                   : String(localized: "Estado atual da saída. Para ligar e desligar por aqui, use o modo Manual."), pinned: true)
-                                }
+                                CompactToggle(String(localized: "Ligada agora"), isOn: $output.isOn,
+                                              detail: output.mode == "MANUAL"
+                                                  ? String(localized: "A saída liga ou desliga assim que você salvar.")
+                                                  : String(localized: "Estado atual da saída. Para ligar e desligar por aqui, use o modo Manual."),
+                                              pinned: true)
                                 .disabled(output.mode != "MANUAL")
                             }
                         } header: {
@@ -179,7 +175,7 @@ struct AlarmOutputView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()

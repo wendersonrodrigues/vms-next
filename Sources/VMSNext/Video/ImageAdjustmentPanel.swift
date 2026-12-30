@@ -6,7 +6,7 @@ struct ImageAdjustmentPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            Text("Ajuste de imagem").font(.headline)
+            Text("Ajuste de imagem").font(AppFont.heading)
             Grid(alignment: .leading, horizontalSpacing: Space.s, verticalSpacing: Space.s) {
                 row("Brilho", \.brightness)
                 row("Contraste", \.contrast)

@@ -26,6 +26,10 @@ final class RecordingBrowser: ObservableObject {
     /// Aviso sobre o horário pedido: some no próximo vídeo que tocar, sem levar junto os outros avisos.
     private var notice: String?
     @Published var selected: Recording.ID?
+    /// De qual câmera é o trecho escolhido (quem marca é todo pedido de vídeo).
+    var selectedOn: Camera.ID?
+    /// Vídeos pedidos pela tela, para `openLatest`.
+    var videoRequests = 0
     /// Filtro de anterior e próximo.
     @Published var filter = RecordingFilter()
     /// Horário do alerta aberto pelo ▶ (marca vermelha na linha do tempo).
@@ -57,6 +61,8 @@ final class RecordingBrowser: ObservableObject {
     @Published private(set) var photoRecording: Recording?
     @Published private(set) var photoLoading = false
     private var photoData: Data?
+    /// De quem é a foto aberta: duas câmeras podem ter arquivos com o mesmo nome.
+    private var photoCamera: Camera.ID?
     private var savingPhotos = PhotosInFlight()
     /// NVR inteiro: gravações do dia de cada canal e o canal escolhido (o que toca, lista e baixa).
     @Published private(set) var channelRecordings: [Camera.ID: [Recording]] = [:]
@@ -118,22 +124,38 @@ final class RecordingBrowser: ObservableObject {
 
     // MARK: - Fotos
 
-    /// Várias fotos, uma de cada vez: não abre várias conexões no equipamento.
+    /// Várias fotos, cada uma na vez dela na fila do equipamento, junto com os vídeos.
     func downloadPhotos(_ recordings: [Recording], camera: Camera) {
         // Reserva tudo já no pedido: as que esperam a vez também não entram de novo.
         let new = savingPhotos.reserve(recordings, camera: camera.id)
-        guard !new.isEmpty else { return }
-        Task {
-            for recording in new {
-                await savePhoto(recording, camera: camera)
-                savingPhotos.finish(recording, camera: camera.id)
+        var waiting: [Bool] = []
+        for recording in new {
+            // A que já está aberta na tela não precisa do equipamento.
+            if let data = openData(recording, camera: camera) {
+                savePhoto(recording, camera: camera, .success(data))
+                waiting.append(false)
+                continue
             }
+            let waits = DownloadQueue.shared.addPhoto(camera: camera, fetch: { [self] in
+                if let data = openData(recording, camera: camera) { return data }
+                return try await RecordingPhoto.fetch(recording, camera: camera)
+            }, done: { [self] in savePhoto(recording, camera: camera, $0) })
+            waiting.append(waits)
         }
+        // Nenhuma começou: sem aviso, o clique pareceria perdido.
+        if !waiting.isEmpty, waiting.allSatisfy({ $0 }) {
+            photoMessage = String(localized: "A foto está na fila deste equipamento")
+        }
+    }
+
+    private func openData(_ recording: Recording, camera: Camera) -> Data? {
+        photoRecording?.id == recording.id && photoCamera == camera.id ? photoData : nil
     }
 
     /// Abre a foto no lugar do vídeo: a do Mac, se existir e abrir; senão a do equipamento.
     func showPhoto(_ recording: Recording, camera: Camera) async {
         photoRecording = recording
+        photoCamera = camera.id
         photo = nil
         photoData = nil
         photoError = nil
@@ -148,7 +170,10 @@ final class RecordingBrowser: ObservableObject {
         photoLoading = true
         defer { photoLoading = false }
         do {
-            let data = try await RecordingPhoto.fetch(recording, camera: camera)
+            // Enquanto chega, o download do mesmo equipamento espera.
+            let data = try await DownloadQueue.shared.openPhoto(camera: camera) {
+                try await RecordingPhoto.fetch(recording, camera: camera)
+            }
             guard photoRecording?.id == recording.id else { return }
             photoData = data
             photo = NSImage(data: data)
@@ -164,9 +189,10 @@ final class RecordingBrowser: ObservableObject {
         photoData = nil
     }
 
-    private func savePhoto(_ recording: Recording, camera: Camera) async {
+    private func savePhoto(_ recording: Recording, camera: Camera, _ result: Result<Data, Error>) {
+        savingPhotos.finish(recording, camera: camera.id)
         do {
-            let data = photoRecording?.id == recording.id && photoData != nil ? photoData! : try await RecordingPhoto.fetch(recording, camera: camera)
+            let data = try result.get()
             let prefs = AppPreferences.shared
             guard let url = prefs.destination(named: "\(camera.displayName) \(AppPreferences.stamp(recording.begin)) \(recording.kind.label)",
                                               in: prefs.downloadFolder, type: .jpeg, ask: false) else { return }

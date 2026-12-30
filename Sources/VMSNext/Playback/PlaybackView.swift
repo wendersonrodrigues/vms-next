@@ -5,16 +5,15 @@ private final class PreviewBubbleHolder: ObservableObject {
     @MainActor lazy var bubble = PreviewBubble(previews: .shared)
 }
 
-/// Calendário e outros popovers abertos (ObservableObject no lugar de @State, que precisa do Xcode).
+/// Popovers abertos (ObservableObject no lugar de @State, que precisa do Xcode).
 final class PlaybackPopovers: ObservableObject {
-    @Published var calendar = false
     @Published var tags = false
     /// Vídeo e instante guardados quando a janelinha de tags abriu; fora da view, para não serem refeitos.
     @Published var tagState: TagPopoverState?
     @Published var adjustment = false
     /// Câmera com cartão e NVR: de qual buscar agora (começa pelo NVR).
     @Published var useCard = false
-    /// Área estreita: data curta e Arquivos só com o número, para caberem no alto.
+    /// Área estreita: data curta, para caber no alto.
     @Published var narrow = false
 }
 
@@ -51,6 +50,8 @@ struct PlaybackView: View {
     @StateObject private var previewBubble = PreviewBubbleHolder()
     @ObservedObject private var tags = RecordingTags.shared
     @ObservedObject private var downloaded = DownloadedRecordings.shared
+    /// Para a barra acompanhar o formato de data escolhido.
+    @ObservedObject private var preferences = AppPreferences.shared
     /// Vídeo em foco: espaço toca/pausa, ← e → voltam e avançam 10 s (sem atrapalhar a lista e os campos).
     @FocusState private var playerFocused: Bool
 
@@ -101,23 +102,13 @@ struct PlaybackView: View {
         GeometryReader { proxy in
             // Área baixa (janela pequena): os controles encolhem.
             let low = proxy.size.height < 640
-            HStack(spacing: 0) {
+            FilesColumns(side: showsFiles && !filesOverlay, expanded: filesExpanded,
+                         panel: { filesPanel(expanded: $0) }) {
                 VStack(spacing: 0) {
                     videoArea(low: low)
                     if !fullscreen { timeline(areaHeight: proxy.size.height) }
                 }
                 .accessibilityHidden(filesExpanded)
-                if showsFiles && !filesOverlay {
-                    Divider()
-                    // Expandido, o lugar continua: o vídeo por baixo não muda de tamanho.
-                    Group {
-                        if files.expanded { Color.clear } else { filesPanel(expanded: false) }
-                    }
-                    .frame(width: FilesLayout.width)
-                }
-            }
-            .overlay {
-                if filesExpanded { filesPanel(expanded: true) }
             }
         }
     }
@@ -164,8 +155,6 @@ struct PlaybackView: View {
             }
             .onChange(of: fullscreen) {
                 guard fullscreen else { return }
-                // Os popovers da linha do tempo somem junto com ela.
-                popovers.calendar = false
                 playerFocused = true
             }
             .modifier(StopsCoverMeasure(measure: measure, searchKey: searchKey, channel: browser.groupChannel,
@@ -175,6 +164,10 @@ struct PlaybackView: View {
                 measure.stop()
                 dayCovers.covers.stop()
                 player.stop()
+                // Nada do que ainda esteja abrindo pode deixar um equipamento marcado como tocando.
+                player.onWillUseDevice = nil
+                player.onDevice = nil
+                DownloadQueue.shared.setPlaying(device: nil)
                 fullscreen = false
             }
             // A câmera vem da lista ao lado: ao trocar de câmera ou de dia, busca de novo.
@@ -206,10 +199,13 @@ struct PlaybackView: View {
                 player.onNotice = { [browser] in browser.notify($0) }
                 player.onFirstFrame = { RecordingPreviews.shared.videoShowed($0, recording: $1, camera: $2) }
                 dayCovers.player = player
-                player.onWillUseDevice = { [covers = dayCovers.covers, measure] in
+                player.onWillUseDevice = { [covers = dayCovers.covers, measure] camera in
                     covers.videoWillOpen()
                     measure.stop()
+                    // O download do mesmo equipamento solta a conexão já; o vídeo não espera por ele.
+                    DownloadQueue.shared.setPlaying(device: DeviceTurns.key(camera))
                 }
+                player.onDevice = { DownloadQueue.shared.setPlaying(device: $0) }
                 lens.listChanged(cameraID: selectedCamera?.id, part: part)
                 openRequest()
             }
@@ -245,10 +241,10 @@ struct PlaybackView: View {
     private var showsFiles: Bool { filesOpen && !fullscreen }
     private var filesExpanded: Bool { showsFiles && files.expanded }
 
-    private func filesPanel(expanded: Bool) -> some View {
+    private func filesPanel(expanded: Bool) -> FilesPanel {
         FilesPanel(browser: browser, downloaded: downloaded, files: files, recordings: shown, camera: camera,
                    expanded: expanded, onPlay: { play($0) }, onPlayFrom: { play($0, from: $1) },
-                   onClose: { filesOpen = false })
+                   onClose: { filesOpen = false }, covered: !expanded && filesExpanded)
     }
 
     /// ↑ e ↓ com o foco no vídeo andam pela lista do painel, que toca o escolhido.
@@ -273,7 +269,7 @@ struct PlaybackView: View {
                         offerStart: sequence.offerStart, onContinue: continueAfterEnd)
                 // Janela estreita: o painel cobre só a imagem, deixando a barra e a linha do tempo livres.
                 .overlay(alignment: .trailing) {
-                    if showsFiles && filesOverlay && !files.expanded {
+                    if showsFiles && filesOverlay {
                         filesPanel(expanded: false)
                             .frame(width: FilesLayout.width)
                             .shadow(radius: 12)
@@ -364,13 +360,16 @@ struct PlaybackView: View {
 
     private var isToday: Bool { Calendar.current.isDateInToday(browser.day) }
 
-    /// ‹ dia ›, Hoje e Arquivos, na barra da janela.
+    /// ‹ dia ›, Hoje e o painel lateral, na barra da janela.
     @ToolbarContentBuilder
     private var dayToolbar: some ToolbarContent {
-        BarItem { dateGroup }
+        BarItem {
+            DayGroup(day: browser.day, camera: camera, format: preferences.dayFormat, year: !popovers.narrow,
+                     isToday: isToday, fullscreen: fullscreen, onShift: shiftDay, onSelect: { browser.day = $0 })
+        }
         BarItem(gap: Space.m) {
             Button { browser.day = Date() } label: {
-                Text("Hoje").fontWeight(.regular).foregroundStyle(Self.quiet)
+                Text("Hoje").fontWeight(.regular).foregroundStyle(DayGroup.quiet)
             }
             .disabled(isToday)
         }
@@ -378,70 +377,15 @@ struct PlaybackView: View {
         BarItem(gap: Space.m) { filesButton.padding(.trailing, Space.xs) }
     }
 
-    /// Data e Hoje mais apagados que o vídeo e os Arquivos.
-    private static let quiet = Color.primary.opacity(0.72)
-
-    private var dateGroup: some View {
-        ControlGroupBox(label: String(localized: "Dia"), spacing: 0) {
-            dayArrow("chevron.left", String(localized: "Dia anterior")) { shiftDay(-1) }
-            calendarButton
-            dayArrow("chevron.right", String(localized: "Próximo dia")) { shiftDay(1) }
-                .disabled(isToday)
-        }
-    }
-
-    private func dayArrow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 12) }
-            .buttonStyle(SegmentStyle(padding: Space.s))
-            .help(title)
-            .accessibilityLabel(title)
-    }
-
-    private var calendarButton: some View {
-        let fullDate = browser.day.formatted(date: .complete, time: .omitted)
-        return Button {
-            popovers.calendar = true
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "calendar")
-                Text(AppPreferences.shared.dayFormat.text(browser.day, year: !popovers.narrow))
-                    .fontWeight(.regular)
-                    .monospacedDigit()
-            }
-        }
-        .buttonStyle(SegmentStyle(selected: popovers.calendar, idle: Self.quiet, padding: Space.s))
-        .help(fullDate + "\n" + String(localized: "Escolher o dia no calendário"))
-        .accessibilityLabel("Escolher o dia no calendário")
-        .accessibilityValue(fullDate)
-        .popover(isPresented: $popovers.calendar, arrowEdge: .bottom) {
-            if let camera {
-                RecordingCalendar(camera: camera, selected: browser.day) { date in
-                    browser.day = date
-                    popovers.calendar = false
-                }
-                .appControls()
-            } else {
-                DatePicker("Dia", selection: Binding(get: { browser.day }, set: { browser.day = $0; popovers.calendar = false }),
-                           in: ...Date(), displayedComponents: .date)
-                    .datePickerStyle(.graphical)
-                    .labelsHidden()
-                    .padding(Space.m)
-            }
-        }
-    }
-
     private var filesButton: some View {
         Toggle(isOn: $filesOpen) {
-            HStack(spacing: 7) {
-                Image(systemName: "list.bullet")
-                CountBadge(count: shown.count)
-            }
+            SidePanelLabel(count: shown.count)
         }
         .toggleStyle(.app)
         // Rótulo fixo: o VoiceOver ficava lendo o primeiro número.
         .accessibilityLabel("Arquivos")
         .accessibilityValue(Text(verbatim: "\(shown.count)"))
-        .help(String(localized: "Arquivos") + "\n" + String(localized: "Lista dos arquivos gravados no dia, para tocar ou baixar um arquivo específico"))
+        .help("Mostrar ou esconder o painel lateral: arquivos e downloads")
     }
 
     // MARK: - Ações
@@ -478,8 +422,7 @@ struct PlaybackView: View {
     }
 
     private func shiftDay(_ days: Int) {
-        guard let next = Calendar.current.date(byAdding: .day, value: days, to: browser.day) else { return }
-        browser.day = min(next, Date())
+        browser.day = DayStep.shifted(browser.day, by: days)
     }
 
     /// Tipo do vídeo tocando, que anterior e próximo seguem; nil com foto aberta ou se o dia não tem esse tipo.
@@ -506,14 +449,20 @@ struct PlaybackView: View {
         play(match)
     }
 
-    /// Clique na linha do tempo: toca o trecho escolhido por `RecordingSequence.recording(at:)`, a partir do momento
-    /// clicado. Na faixa de um tipo, troca para ele mesmo que outro esteja tocando (~8 px de folga).
+    /// Clique na linha do tempo: toca o trecho escolhido por `RecordingSequence.recording(at:)`, do ponto de
+    /// `TimelineClick` (`direct`: sempre do momento pedido). Na faixa de um tipo, troca para ele mesmo que outro esteja
+    /// tocando (~8 px de folga).
     @discardableResult
-    private func play(at date: Date, preferring kind: Recording.Kind?, tolerance: TimeInterval = 0) -> Recording? {
+    private func play(at date: Date, preferring kind: Recording.Kind?, tolerance: TimeInterval = 0,
+                      direct: Bool = false) -> Recording? {
         guard let camera,
               let match = RecordingSequence.recording(at: date, in: shown, preferring: kind,
                                                       tolerance: tolerance) else { return nil }
-        browser.selectWithoutPlaying(match.id)
+        // Pausado, mudar a agulha dentro do mesmo vídeo só mostra a imagem do ponto.
+        let paused = player.status == .paused && player.recording?.id == match.id && player.camera?.id == camera.id
+        let start = browser.click(match, camera: camera.id, at: date, direct: direct || paused) {
+            isOnMac(match, camera: camera, at: $0)
+        }
         willPlay(match)
         if match.isPhoto {
             player.stop()
@@ -523,10 +472,16 @@ struct PlaybackView: View {
         }
         browser.closePhoto()
         playerFocused = true
-        // Pausado, mudar a agulha dentro do mesmo vídeo só mostra a imagem do ponto.
-        let paused = player.status == .paused && player.recording?.id == match.id && player.camera?.id == camera.id
-        Task { await startVideo(match, camera: camera, from: RecordingSequence.start(of: match, at: date), paused: paused) }
+        // Depois de `willPlay`, que esquece o aviso do clique anterior.
+        if !direct { timelineZoom.expectClick(at: start.timeIntervalSince(Calendar.current.startOfDay(for: browser.day))) }
+        browser.openLatest { await startVideo(match, camera: camera, from: start, paused: paused) }
         return match
+    }
+
+    /// Baixado por inteiro ou com o ponto já guardado: o vídeo vai até lá sem esperar o equipamento.
+    private func isOnMac(_ recording: Recording, camera: Camera, at point: Date) -> Bool {
+        (downloaded.file(of: recording, camera: camera) != nil && !downloaded.isPartial(recording, camera: camera))
+            || PlaybackCache.shared.peek(PlaybackCache.key(recording, camera), covering: point) != nil
     }
 
     private func play(_ recording: Recording) {
@@ -540,7 +495,7 @@ struct PlaybackView: View {
         }
         browser.closePhoto()
         playerFocused = true
-        Task { await startVideo(recording, camera: camera) }
+        browser.openLatest { await startVideo(recording, camera: camera) }
     }
 
     /// Clique na barra fina de um arquivo baixado: toca do ponto.
@@ -550,7 +505,7 @@ struct PlaybackView: View {
         willPlay(recording)
         browser.closePhoto()
         playerFocused = true
-        Task { await startVideo(recording, camera: camera, from: RecordingSequence.start(of: recording, at: date)) }
+        browser.openLatest { await startVideo(recording, camera: camera, from: RecordingSequence.start(of: recording, at: date)) }
     }
 
     private var sequenceScreen: SequenceController.Screen {
@@ -564,7 +519,7 @@ struct PlaybackView: View {
         guard let camera else { return }
         browser.selectWithoutPlaying(recording.id)
         willPlay(recording)
-        Task { await startVideo(recording, camera: camera, from: start) }
+        browser.openLatest { await startVideo(recording, camera: camera, from: start) }
     }
 
     /// Botão do aviso do fim do trecho.
@@ -601,6 +556,8 @@ struct PlaybackView: View {
     /// tipo escolhido.
     private func willPlay(_ recording: Recording) {
         browser.dismissNotice()
+        browser.selectedOn = camera?.id
+        timelineZoom.expectClick(at: nil)
         if let kind = browser.filter.kind, recording.kind != kind { browser.filter.kind = nil }
     }
 
@@ -625,7 +582,7 @@ struct PlaybackView: View {
             return true
         }
         let date = Calendar.current.startOfDay(for: browser.day).addingTimeInterval(second)
-        guard let match = play(at: date, preferring: steppingKind) else {
+        guard let match = play(at: date, preferring: steppingKind, direct: true) else {
             browser.notify(String(localized: "Não há gravação depois das \(RecordingTimeline.clockText(last))"))
             return true
         }
@@ -770,7 +727,7 @@ private struct StopsCoverMeasure: ViewModifier {
             .onChange(of: searchKey) { measure.stop() }
             .onChange(of: channel) { measure.stop() }
             .onChange(of: usesDevice) { _, now in if now { measure.stop() } }
-            .onReceive(DownloadQueue.shared.$jobs) { measure.downloadsChanged($0.map { ($0.device, $0.state) }) }
+            .onReceive(DownloadQueue.shared.$turns) { measure.downloadsChanged($0.map { ($0.device, $0.state) }) }
     }
 }
 
@@ -787,7 +744,7 @@ private struct FeedsDayCovers: ViewModifier {
                 covers.show(input.recordings, camera: input.camera, context: input.context)
             }
             .onChange(of: usesDevice) { _, now in if now { covers.videoWillOpen() } }
-            .onReceive(DownloadQueue.shared.$jobs) { covers.downloadsChanged($0.map { ($0.device, $0.state) }) }
+            .onReceive(DownloadQueue.shared.$turns) { covers.downloadsChanged($0.map { ($0.device, $0.state) }) }
     }
 }
 

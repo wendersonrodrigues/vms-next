@@ -83,7 +83,7 @@ final class LayerHostView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer = CALayer()
-        layer?.backgroundColor = Theme.stageColor.cgColor
+        // Sem cor própria: em volta da imagem aparece o fundo da tela em que ela está.
         layer?.masksToBounds = true
         clip.masksToBounds = true
         layer?.addSublayer(clip)

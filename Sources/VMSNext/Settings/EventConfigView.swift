@@ -659,7 +659,7 @@ struct EventConfigView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
@@ -705,7 +705,7 @@ struct EventConfigView: View {
                 if model.alarmActive {
                     Label("Alarme ligado", systemImage: "circle.fill")
                         .foregroundStyle(Theme.warning)
-                        .font(.callout)
+                        .font(AppFont.body)
                 }
             }
             .disabled(model.triggering)
@@ -739,7 +739,7 @@ struct EventConfigView: View {
                 }
                 .font(.caption)
                 if let channel = model.selectedChannel {
-                    Text(channelName(channel)).font(.callout.weight(.medium))
+                    Text(channelName(channel)).font(AppFont.body.weight(.medium))
                 }
             }
         }
@@ -763,7 +763,7 @@ struct EventConfigView: View {
             model.selectChannel(channel)
         } label: {
             Text(title)
-                .font(.callout.weight(.semibold).monospacedDigit())
+                .font(AppFont.body.weight(.semibold).monospacedDigit())
                 .frame(minWidth: title.count > 2 ? 56 : 30, minHeight: 26)
                 .foregroundStyle(.white)
                 .background(color.opacity(selected ? 1 : 0.75), in: RoundedRectangle(cornerRadius: Radius.small))
@@ -825,8 +825,9 @@ struct EventConfigView: View {
         // Como no VMS antigo, com "Ativar" desligado o resto fica apagado.
         let off = !entry.wrappedValue.enabled
         Section(definition.title) {
-            enableToggle(entry)
-            levelPicker(entry).disabled(off)
+            FieldPairs(headItems(entry.wrappedValue) + (entry.wrappedValue.level != nil ? [.level] : [])) { item in
+                headRow(item, entry: entry).disabled(off && item == .level)
+            }
         }
         if entry.wrappedValue.face != nil {
             faceSection(entry).disabled(off)
@@ -840,8 +841,7 @@ struct EventConfigView: View {
             }
             if !actions.isEmpty || !delays.isEmpty {
                 Section("Ao detectar · \(group.title.lowercased())") {
-                    actionToggles(entry, indices: actions)
-                    delaySteppers(entry, indices: delays)
+                    alertRows(entry, actions: actions, delays: delays)
                     if group == .external, entry.wrappedValue.handler.ptzLink != nil,
                        entry.wrappedValue.handler.actions.contains(where: { $0.spec.key == "PtzEnable" && $0.isOn }) {
                         PTZLinkRow(link: Binding(get: { entry.wrappedValue.handler.ptzLink! },
@@ -874,8 +874,7 @@ struct EventConfigView: View {
         if !actions.isEmpty || !delays.isEmpty {
             Section {
                 DisclosureGroup("Opções avançadas") {
-                    actionToggles(entry, indices: actions)
-                    delaySteppers(entry, indices: delays)
+                    alertRows(entry, actions: actions, delays: delays)
                 }
             }
         }
@@ -885,24 +884,13 @@ struct EventConfigView: View {
 
     private func compactSection(_ entry: Binding<EventConfigModel.Entry>) -> some View {
         Section(entry.wrappedValue.definition.title) {
-            enableToggle(entry)
-            if let limit = entry.wrappedValue.lowerLimit {
-                Stepper(value: Binding(get: { limit }, set: { entry.wrappedValue.lowerLimit = $0 }), in: 1 ... 99) {
-                    FieldLabel(String(localized: "Avisar com menos de \(limit)% livre"), original: "Limite inferior")
-                }
-            }
-            if let reboot = entry.wrappedValue.rebootOnFailure {
-                Toggle(isOn: Binding(get: { reboot }, set: { entry.wrappedValue.rebootOnFailure = $0 })) {
-                    FieldLabel(String(localized: "Reiniciar quando o cartão falhar"), original: "RebootEnable",
-                               detail: String(localized: "A câmera reinicia sozinha se o disco ou cartão parar de responder. Muitas vezes isso faz a gravação voltar."))
-                }
-            }
+            FieldPairs(headItems(entry.wrappedValue) + (entry.wrappedValue.lowerLimit != nil ? [.limit] : [])
+                + (entry.wrappedValue.rebootOnFailure != nil ? [.reboot] : [])) { headRow($0, entry: entry) }
             // As opções avançadas (informação na imagem, filtro de oscilação) não valem para problemas no equipamento.
-            actionToggles(entry, indices: actionIndices(entry.wrappedValue, group: nil).filter {
-                entry.wrappedValue.handler.actions[$0].spec.group != .legacy
-            })
             let allowedDelays = entry.wrappedValue.definition.allowedDelays ?? []
-            delaySteppers(entry, indices: entry.wrappedValue.handler.delays.indices.filter {
+            alertRows(entry, actions: actionIndices(entry.wrappedValue, group: nil).filter {
+                entry.wrappedValue.handler.actions[$0].spec.group != .legacy
+            }, delays: entry.wrappedValue.handler.delays.indices.filter {
                 allowedDelays.contains(entry.wrappedValue.handler.delays[$0].spec.key)
             })
         }
@@ -921,25 +909,7 @@ struct EventConfigView: View {
     private func faceSection(_ entry: Binding<EventConfigModel.Entry>) -> some View {
         let face = entry.wrappedValue.face!
         Section {
-            if let minWidth = face.minWidth {
-                sizePicker(String(localized: "Menor rosto"), original: "FaceMinWid",
-                           detail: String(localized: "Rostos menores que isso (mais longe da câmera) são ignorados."),
-                           value: minWidth, options: Self.minSizes) { entry.wrappedValue.face?.minWidth = $0 }
-            }
-            if let maxWidth = face.maxWidth {
-                sizePicker(String(localized: "Maior rosto"), original: "FaceMaxWid",
-                           detail: String(localized: "Evita confundir com rosto algo muito perto da lente."),
-                           value: maxWidth, options: Self.maxSizes) { entry.wrappedValue.face?.maxWidth = $0 }
-            }
-            if let showTrack = face.showTrack {
-                Toggle(isOn: Binding(get: { showTrack }, set: { entry.wrappedValue.face?.showTrack = $0 })) {
-                    FieldLabel(String(localized: "Mostrar o quadro do rosto"), original: "ShowTrack",
-                               detail: String(localized: "Desenha um quadro em volta do rosto no vídeo da câmera."))
-                }
-            }
-            ForEach(FaceFields.numberKeys.filter { face.numbers[$0] != nil }, id: \.self) { key in
-                faceNumberRow(key, value: face.numbers[key]!) { entry.wrappedValue.face?.numbers[key] = $0 }
-            }
+            FieldPairs(faceItems(face)) { faceRow($0, entry: entry) }
             if face.area != nil {
                 HStack {
                     FieldLabel(String(localized: "Área de detecção"), original: "FaceDetectArea",
@@ -968,46 +938,73 @@ struct EventConfigView: View {
         }
     }
 
-    /// Faixa, passo e textos de cada número do Detect.FaceDetection.
-    static let numberSpecs: [String: (title: String, detail: String, range: ClosedRange<Int>, step: Int, unit: String)] = [
+    /// Faixa, unidade e textos de cada número do Detect.FaceDetection.
+    static let numberSpecs: [String: (title: String, detail: String, range: ClosedRange<Int>, unit: String)] = [
         "MatchRate": (String(localized: "Semelhança para reconhecer"),
                       String(localized: "Quanto um rosto precisa parecer com um rosto cadastrado no NVR para contar como a mesma pessoa. Mais alto = menos enganos, mas pode não reconhecer."),
-                      0 ... 100, 5, "%"),
+                      0 ... 100, "%"),
         "sharpness": (String(localized: "Nitidez mínima"),
                       String(localized: "Ignora rostos borrados (pessoa em movimento, fora de foco). Mais alto = só fotos bem nítidas."),
-                      0 ... 100, 1, ""),
+                      0 ... 100, ""),
         "faceAngleYaw": (String(localized: "Rosto virado para o lado, até"),
                          String(localized: "Quanto a cabeça pode estar virada para a esquerda ou a direita e ainda contar como rosto."),
-                         0 ... 90, 5, "°"),
+                         0 ... 90, "°"),
         "faceAnglePitch": (String(localized: "Rosto para cima ou para baixo, até"),
                            String(localized: "Quanto a cabeça pode estar levantada ou abaixada."),
-                           0 ... 90, 5, "°"),
+                           0 ... 90, "°"),
         "faceAngleRoll": (String(localized: "Cabeça inclinada, até"),
                           String(localized: "Quanto a cabeça pode estar tombada para um lado."),
-                          0 ... 90, 5, "°"),
+                          0 ... 90, "°"),
         "picWidth": (String(localized: "Largura mínima do rosto"),
-                     String(localized: "Rostos menores que isso, em pixels, são ignorados (muito longe da câmera)."),
-                     20 ... 400, 10, " px"),
+                     String(localized: "Rostos menores que isso são ignorados (muito longe da câmera)."),
+                     20 ... 400, "px"),
         "picHeight": (String(localized: "Altura mínima do rosto"),
-                      String(localized: "Rostos menores que isso, em pixels, são ignorados (muito longe da câmera)."),
-                      20 ... 400, 10, " px"),
+                      String(localized: "Rostos menores que isso são ignorados (muito longe da câmera)."),
+                      20 ... 400, "px"),
     ]
 
-    private func faceNumberRow(_ key: String, value: Int, set: @escaping (Int) -> Void) -> some View {
-        let spec = Self.numberSpecs[key] ?? (key, "", 0 ... 1000, 1, "")
-        return Stepper(value: Binding(get: { value }, set: set), in: min(spec.range.lowerBound, value) ... max(spec.range.upperBound, value),
-                       step: spec.step) {
-            FieldLabel("\(spec.title): \(value)\(spec.unit)", original: key, detail: spec.detail)
+    private enum FaceItem: Hashable { case minWidth, maxWidth, showTrack, number(String) }
+
+    private func faceItems(_ face: FaceFields) -> [FaceItem] {
+        var items: [FaceItem] = []
+        if face.minWidth != nil { items.append(.minWidth) }
+        if face.maxWidth != nil { items.append(.maxWidth) }
+        if face.showTrack != nil { items.append(.showTrack) }
+        return items + FaceFields.numberKeys.filter { face.numbers[$0] != nil }.map(FaceItem.number)
+    }
+
+    @ViewBuilder
+    private func faceRow(_ item: FaceItem, entry: Binding<EventConfigModel.Entry>) -> some View {
+        let face = entry.wrappedValue.face
+        switch item {
+        case .minWidth:
+            sizePicker(String(localized: "Menor rosto"),
+                       detail: String(localized: "Rostos menores que isso (mais longe da câmera) são ignorados."),
+                       value: face?.minWidth ?? 0, options: Self.minSizes) { entry.wrappedValue.face?.minWidth = $0 }
+        case .maxWidth:
+            sizePicker(String(localized: "Maior rosto"),
+                       detail: String(localized: "Evita confundir com rosto algo muito perto da lente."),
+                       value: face?.maxWidth ?? 0, options: Self.maxSizes) { entry.wrappedValue.face?.maxWidth = $0 }
+        case .showTrack:
+            CompactToggle(String(localized: "Mostrar o quadro do rosto"),
+                          isOn: Binding(get: { entry.wrappedValue.face?.showTrack ?? false },
+                                        set: { entry.wrappedValue.face?.showTrack = $0 }),
+                          detail: String(localized: "Desenha um quadro em volta do rosto no vídeo da câmera."))
+        case let .number(key):
+            if let spec = Self.numberSpecs[key] {
+                NumberBox(spec.title,
+                          value: Binding(get: { entry.wrappedValue.face?.numbers[key] ?? 0 },
+                                         set: { entry.wrappedValue.face?.numbers[key] = $0 }),
+                          in: spec.range, unit: spec.unit.isEmpty ? nil : spec.unit, detail: spec.detail)
+            }
         }
     }
 
-    private func sizePicker(_ title: String, original: String, detail: String, value: Int, options: [Int],
+    private func sizePicker(_ title: String, detail: String, value: Int, options: [Int],
                             set: @escaping (Int) -> Void) -> some View {
         let current = Self.percent(value)
-        return Picker(selection: Binding(get: { current }, set: { set(Self.device($0)) })) {
+        return CompactPicker(title, selection: Binding(get: { current }, set: { set(Self.device($0)) }), detail: detail) {
             ForEach(Array(Set(options + [current])).sorted(), id: \.self) { Text("\($0)% da largura").tag($0) }
-        } label: {
-            FieldLabel(title, original: original, detail: detail)
         }
     }
 
@@ -1018,33 +1015,45 @@ struct EventConfigView: View {
 
     // MARK: - Peças
 
-    @ViewBuilder
-    private func enableToggle(_ entry: Binding<EventConfigModel.Entry>) -> some View {
-        let definition = entry.wrappedValue.definition
-        Toggle(isOn: entry.enabled) {
-            FieldLabel(String(localized: "Ativar"), original: definition.original,
-                       detail: entry.wrappedValue.supported ? definition.detail : String(localized: "Este canal não tem essa função (a câmera não oferece)."),
-                       pinned: !entry.wrappedValue.supported)
-        }
-        .disabled(!entry.wrappedValue.supported)
-        if let loiter = entry.wrappedValue.loiter {
-            Stepper(value: Binding(get: { loiter }, set: { entry.wrappedValue.loiter = $0 }), in: 0 ... 600) {
-                FieldLabel(String(localized: "Tempo de permanência: \(loiter) s"), original: "LoiterLatch",
-                           detail: String(localized: "Só avisa se o veículo continuar na imagem por esse tempo; 0 avisa na hora."))
-            }
-        }
+    private enum HeadItem: Hashable { case enable, loiter, level, limit, reboot }
+
+    private func headItems(_ entry: EventConfigModel.Entry) -> [HeadItem] {
+        [.enable] + (entry.loiter != nil ? [.loiter] : [])
     }
 
     @ViewBuilder
-    private func levelPicker(_ entry: Binding<EventConfigModel.Entry>) -> some View {
-        if let level = entry.wrappedValue.level {
-            Picker(selection: Binding(get: { level }, set: { entry.wrappedValue.level = $0 })) {
+    private func headRow(_ item: HeadItem, entry: Binding<EventConfigModel.Entry>) -> some View {
+        switch item {
+        case .enable:
+            let supported = entry.wrappedValue.supported
+            CompactToggle(String(localized: "Ativar"), isOn: entry.enabled,
+                          detail: supported ? entry.wrappedValue.definition.detail
+                              : String(localized: "Este canal não tem essa função (a câmera não oferece)."),
+                          pinned: !supported)
+                .disabled(!supported)
+        case .loiter:
+            NumberBox(String(localized: "Tempo de permanência"),
+                      value: Binding(get: { entry.wrappedValue.loiter ?? 0 }, set: { entry.wrappedValue.loiter = $0 }),
+                      in: 0 ... 600, unit: "s",
+                      detail: String(localized: "Só avisa se o veículo continuar na imagem por esse tempo; 0 avisa na hora."))
+        case .level:
+            let level = entry.wrappedValue.level ?? 0
+            CompactPicker(String(localized: "Sensibilidade"),
+                          selection: Binding(get: { level }, set: { entry.wrappedValue.level = $0 }),
+                          detail: String(localized: "Mais alta dispara com bloqueios menores, mas pode dar alarme falso à noite.")) {
                 ForEach(Array(Set(Array(1 ... 6) + [level])).sorted(), id: \.self) {
                     Text(SmartAlertModel.levelNames[$0] ?? String(localized: "Nível \($0)")).tag($0)
                 }
-            } label: {
-                FieldLabel(String(localized: "Sensibilidade"), detail: String(localized: "Mais alta dispara com bloqueios menores, mas pode dar alarme falso à noite."))
             }
+        case .limit:
+            NumberBox(String(localized: "Avisar com espaço livre abaixo de"),
+                      value: Binding(get: { entry.wrappedValue.lowerLimit ?? 0 }, set: { entry.wrappedValue.lowerLimit = $0 }),
+                      in: 1 ... 99, unit: "%")
+        case .reboot:
+            CompactToggle(String(localized: "Reiniciar quando o cartão falhar"),
+                          isOn: Binding(get: { entry.wrappedValue.rebootOnFailure ?? false },
+                                        set: { entry.wrappedValue.rebootOnFailure = $0 }),
+                          detail: String(localized: "A câmera reinicia sozinha se o disco ou cartão parar de responder. Muitas vezes isso faz a gravação voltar."))
         }
     }
 
@@ -1059,26 +1068,8 @@ struct EventConfigView: View {
         }
     }
 
-    // Ações e tempos ficam na mesma seção: identificadores com prefixo para o SwiftUI não confundir a
-    // ação 1 com o tempo 1 (isso mostrava "Tirar foto" duas vezes no lugar de "Continuar gravando por").
-    private func actionToggles(_ entry: Binding<EventConfigModel.Entry>, indices: [Int]) -> some View {
-        ForEach(indices, id: \.self) { index in
-            let action = entry.wrappedValue.handler.actions[index]
-            Toggle(isOn: entry.handler.actions[index].isOn) {
-                FieldLabel(action.spec.title,
-                           original: entry.wrappedValue.definition.originalNames[action.spec.key] ?? action.spec.original,
-                           detail: action.spec.detail)
-            }
-        }
-    }
-
-    private func delaySteppers(_ entry: Binding<EventConfigModel.Entry>, indices: [Int]) -> some View {
-        ForEach(indices.map { -1 - $0 }, id: \.self) { key in
-            let index = -1 - key
-            let delay = entry.wrappedValue.handler.delays[index]
-            Stepper(value: entry.handler.delays[index].seconds, in: delay.spec.range) {
-                FieldLabel("\(delay.spec.title): \(delay.seconds) s", original: delay.spec.original, detail: delay.spec.detail)
-            }
-        }
+    /// Ações e tempos do item, na ordem recebida (a identidade de cada linha está em `AlertItem`).
+    private func alertRows(_ entry: Binding<EventConfigModel.Entry>, actions: [Int], delays: [Int]) -> some View {
+        AlertRows(actions: actions.map { entry.handler.actions[$0] }, delays: delays.map { entry.handler.delays[$0] })
     }
 }

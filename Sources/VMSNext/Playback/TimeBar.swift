@@ -42,7 +42,7 @@ struct TimeBar: View {
         let time = Self.timeText(buffered)
         return HStack(spacing: Space.s) {
             Text(Self.timeText(shown))
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.heading)
                 .help("Tempo dentro do vídeo")
             Spacer(minLength: Space.s)
             if player.isLocal {
@@ -56,7 +56,7 @@ struct TimeBar: View {
             }
             Rectangle().fill(.white.opacity(0.33)).frame(width: 1, height: 13)
             Text(Self.timeText(player.duration))
-                .font(.system(size: 13, weight: .semibold))
+                .font(AppFont.heading)
                 .help("Duração do vídeo")
         }
         .font(.system(size: 12))

@@ -342,4 +342,42 @@ private func pick(_ date: Date, _ kind: Recording.Kind?) -> Recording? {
             #expect(TimeEntry.parse(text) == nil, "\(text)")
         }
     }
+
+    /// O tipo e "é foto" são lidos do nome uma vez, ao criar a gravação.
+    @Test func kindIsReadOnce() {
+        let names: [(String, Recording.Kind, Bool)] = [
+            ("/a/00.00.00-00.15.00[R][@a1b][0].h264", .regular, false),
+            ("[M].h264", .motion, false),
+            ("[A].h264", .alarm, false),
+            ("[H].h264", .manual, false),
+            ("sem-colchetes.h264", .other, false),
+            ("/a/foto[M].JPG", .motion, true),
+        ]
+        for (name, kind, photo) in names {
+            let item = recording(name, at(8, 0), at(8, 1))
+            #expect(item.kind == kind, "\(name)")
+            #expect(item.isPhoto == photo, "\(name)")
+        }
+    }
+
+    @Test func summaryKeepsText() {
+        func mixed(_ counts: [(String, Int)]) -> [Recording] {
+            counts.flatMap { tag, count in (0 ..< count).map { recording("\($0)\(tag).h264", at(8, 0), at(8, 1)) } }
+        }
+        func text(_ list: [Recording], photos: Bool = false) -> String {
+            TimelinePanel.DaySummary(list, photos: photos).text
+        }
+        #expect(text([]) == "")
+        #expect(text([], photos: true) == "")
+        #expect(text(mixed([("[R]", 1)])) == "1 contínua")
+        #expect(text(mixed([("[M]", 1)])) == "1 movimento")
+        #expect(text(mixed([("[A]", 1)])) == "1 alarme")
+        #expect(text(mixed([("[H]", 1)])) == "1 manual")
+        #expect(text(mixed([("", 1)])) == "1 gravação")
+        #expect(text(mixed([("[R]", 1)]), photos: true) == "1 foto")
+        let week = mixed([("[R]", 96), ("", 2), ("[H]", 3), ("[M]", 60), ("[A]", 7)])
+        #expect(week.count == 168)
+        #expect(text(week) == "7 alarmes, 60 movimentos, 3 manuais, 96 contínuas, 2 gravações")
+        #expect(text(week, photos: true) == "168 fotos")
+    }
 }

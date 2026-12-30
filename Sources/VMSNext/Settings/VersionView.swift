@@ -98,10 +98,9 @@ struct VersionView: View {
             } else {
                 Form {
                     Section("Informações do equipamento") {
-                        ForEach(Array(model.rows.enumerated()), id: \.offset) { _, row in
-                            LabeledContent(row.label) {
-                                Text(row.value).textSelection(.enabled)
-                            }
+                        // Número de série e valores compridos ficam na linha toda.
+                        FieldPairs(Array(model.rows.indices), twoFrom: CompactLayout.longPair, wide: { isWide(model.rows[$0]) }) { index in
+                            CompactInfo(model.rows[index].label, value: model.rows[index].value)
                         }
                     }
                     if let error = model.error {
@@ -111,11 +110,12 @@ struct VersionView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
             HStack {
+                FooterTools(disabled: model.loading, reload: { Task { await model.load() } })
                 if let progress = model.scanProgress {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                         .frame(width: 140)
@@ -136,16 +136,18 @@ struct VersionView: View {
                     NSPasteboard.general.setString(model.asText, forType: .string)
                 }
                 .disabled(model.rows.isEmpty)
-                Button("Recarregar") { Task { await model.load() } }
-                    .keyboardShortcut("r")
-                    .disabled(model.loading)
             }
             .padding(Space.m)
+            .pageColumn()
         }
         .task { await model.load() }
         .sheet(isPresented: Binding(get: { capabilitiesText != nil }, set: { if !$0 { capabilitiesText = nil } })) {
             DiagnosticSheet(text: capabilitiesText ?? "").sheetControls()
         }
+    }
+
+    private func isWide(_ row: (label: String, value: String)) -> Bool {
+        row.label == String(localized: "Número de série") || CompactInfo.isLong(row.value)
     }
 
     private var capabilitiesText: String? {

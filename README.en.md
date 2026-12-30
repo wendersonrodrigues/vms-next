@@ -70,7 +70,7 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/ao-vivo-mosaico.jpg" alt="Live cameras in the grid">
-      <p align="center"><sub>The grid, with the camera list on the side and the screen layouts at the top.</sub></p>
+      <p align="center"><sub>The grid, with the camera list on the side and the screen layout at the top.</sub></p>
       <h3>Live, your way</h3>
       <p>Ready-made or custom screen layouts, drag cameras onto the tiles and rotate through screens. Dual-lens cameras
       become two tiles from a single video. Hover over a tile to see its name, <b>PTZ</b>, sound, photo and record; the
@@ -144,11 +144,11 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 - **Devices**, at the bottom of the list, shows how many are connected and opens the Devices screen.
 
 ### Home
-- A dashboard with your city's **temperature**, the **cameras** with a thumbnail updated every minute, the **latest alerts** with photos, the **status** of the devices and the **storage** of each disk, with its source (NVR hard drive or camera card) and the recording type (loops, or stops when full). Thumbnails are kept only in the app's memory; nothing is written to disk.
+- A dashboard with your city's **temperature**, the **cameras** with a thumbnail updated every minute, the **latest alerts** with photos, the **status** of the devices and the **storage** of each disk, with its source (NVR hard drive or camera card) and the recording type (loops, or stops when full). Thumbnails are kept only in the app's memory; nothing is written to disk. A split camera appears as two tiles, as in the list.
 - **Connection of each device** (connected, no connection and why) with shortcuts to live view and settings.
 
 ### Live
-- **Screen layouts**: Auto (all cameras at the best size), 1, 4, 1 large + 5, 1 large + 7, 9 and 16, as buttons at the top of the window (a menu when it is narrow).
+- **Screen layouts**: Auto (all cameras at the best size), 1, 4, 1 large + 5, 1 large + 7, 9 and 16, at the top of the window. Only the chosen one shows; the others open on hover and are also in the Grid menu.
 - **Drag and drop** cameras from the list onto the tiles; each layout remembers the positions.
 - **Custom layouts**: a grid of up to 6 × 6 with merged tiles.
 - **Screen rotation**: cycles through the chosen screens on its own, with adjustable timing.
@@ -173,7 +173,7 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 
 ### Recordings
 - The camera comes from the list on the side, and the day's search is automatic.
-- **Timeline** from 0:00 to 24:00 with a track per type (alarm, motion, manual and continuous), the time on hover and click to watch from that moment; clicking a track plays that type, and the track that isn't playing is dimmed.
+- **Timeline** from 0:00 to 24:00 with a track per type (alarm, motion, manual and continuous), the time on hover and click to watch. In a clip that isn't on the Mac yet, the first click plays it from the start and the second goes to the point you clicked; clicking a track plays that type, and the track that isn't playing is dimmed.
 - **Timeline zoom** with the mouse wheel or at 24 h, 6 h, 1 h and 15 min; to move through the day, drag the timeline, use **‹ ›** or the day overview. On an NVR with many channels, the wheel scrolls the list when it is over them; use ⌘ with the wheel, or the ruler, to zoom.
 - **Previous and next** follow the type being played; click a track name (Motion, for example) to move through another type.
 - Date bar with **‹ ›** day by day, a **calendar** that marks the days with recordings and the days with downloaded videos, **Today** and the **Files** panel next to the video.
@@ -189,7 +189,7 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 - **Digital zoom** and **photo of the frame**, whole or just the enlarged part.
 - **One clip after another**: when a clip ends, the next one plays on its own, at the same speed and with the same sound; across a gap with no recording, a notice offers to **continue** at the next clip or the next day.
 - **Files panel** next to the video, with a cover for each video, a filter by type and the download queue; in **Expand**, a table to select several and download them at once.
-- **Queued downloads**, one at a time per device. **Downloaded** shows only what is already on the Mac, even with the device turned off; a download that stops midway is reported and doesn't become a truncated MP4.
+- **Queued downloads**, one at a time per device, with percentage, speed and time left. If the connection drops, the app retries on its own and **resumes where it stopped**. **Downloaded** shows only what is already on the Mac, even with the device turned off; a download that stops midway is reported and doesn't become a truncated MP4.
 - **Tag at the exact second**: the tag also marks the point in the video, and the mark on the timeline plays from there.
 - **Watched videos** are kept until the next time the app opens, up to the limit chosen in Preferences; watching again doesn't fetch them from the device.
 - **Preview** when hovering over the timeline and the time bar, using only what is already on the Mac.
@@ -225,7 +225,7 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 - **Search the network** and **Add** are in the window's toolbar.
 
 ### Settings (camera)
-Settings built into the window, for the camera, the NVR or the channel chosen in the list. The categories are always next to the device list, with **Search setting** at the top, and the screen stays the same when you change cameras. In a narrow window (under 980 points), the device list collapses and its button brings it back in place of the categories. Only the screens and options the device reports having are shown (`SystemFunction`, `EncodeCapability` and other capabilities). Each screen shows just the settings: the explanation is in the **ⓘ** next to each one.
+Settings built into the window, for the camera, the NVR or the channel chosen in the list. The categories are always next to the device list, with **Search setting** at the top, and the screen stays the same when you change cameras. Short settings sit side by side and follow the width of the window. In a narrow window (under 980 points), the device list collapses and its button brings it back in place of the categories. Only the screens and options the device reports having are shown (`SystemFunction`, `EncodeCapability` and other capabilities). Each screen shows just the settings: the explanation is in the **ⓘ** next to each one.
 
 - **Image and night vision**: brightness, contrast, saturation, hue, mirror, flip, backlight, anti-flicker and the night vision modes (color, infrared and dual light), with a **photo from the camera itself** as the preview (colors and mirroring instantly, before saving); without a photo, an illustration of each setting.
 - **Exposure and fine tuning**: exposure mode with the camera's shutter times, gain, wide dynamic range (WDR), noise, style and IR filter.

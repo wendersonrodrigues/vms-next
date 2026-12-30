@@ -205,14 +205,7 @@ struct DiskView: View {
                                 Text("\(Self.size(part.totalMB - part.freeMB)) usados de \(Self.size(part.totalMB)) · \(Self.size(part.freeMB)) livres")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
-                            LabeledContent("Estado", value: part.status == 0 ? "Normal" : String(localized: "Com problema (\(part.status))"))
-                            LabeledContent("Em gravação", value: part.isCurrent ? String(localized: "Sim") : String(localized: "Não"))
-                            if let oldest = part.oldest, let newest = part.newest {
-                                LabeledContent("Gravações de", value: String(localized: "\(oldest) até \(newest)"))
-                            }
-                            if let type = part.type {
-                                LabeledContent("Uso", value: DiskModel.types.first { $0.code == type }?.label ?? String(localized: "Tipo \(type)"))
-                            }
+                            facts(part)
                             HStack {
                                 Menu {
                                     ForEach(DiskModel.types, id: \.value) { option in
@@ -245,12 +238,10 @@ struct DiskView: View {
                     }
                     if model.hasOverwrite {
                         Section {
-                            Picker(selection: $model.overwrite) {
+                            CompactPicker(String(localized: "Quando o disco encher"), selection: $model.overwrite,
+                                          detail: String(localized: "Sobrescrever mantém sempre os dias mais recentes; parar guarda o que já foi gravado, mas deixa de gravar.")) {
                                 Text("Sobrescrever as mais antigas").tag(true)
                                 Text("Parar de gravar").tag(false)
-                            } label: {
-                                FieldLabel(String(localized: "Quando o disco encher"), original: "Disco cheio",
-                                           detail: String(localized: "Sobrescrever mantém sempre os dias mais recentes; parar guarda o que já foi gravado, mas deixa de gravar."))
                             }
                         } footer: {
                             Text("Particionar o disco ainda não está disponível aqui; use o menu do equipamento.")
@@ -263,7 +254,7 @@ struct DiskView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
@@ -279,6 +270,28 @@ struct DiskView: View {
             Button("Cancelar", role: .cancel) {}
         } message: { action in
             Text(action.warning)
+        }
+    }
+
+    private enum Fact { case state, recording, range, use }
+
+    /// Informações da partição em pares; o período gravado, comprido, fica na linha toda.
+    private func facts(_ part: DiskModel.Partition) -> some View {
+        var facts: [Fact] = [.state, .recording]
+        if part.oldest != nil, part.newest != nil { facts.append(.range) }
+        if part.type != nil { facts.append(.use) }
+        return FieldPairs(facts, twoFrom: CompactLayout.longPair, wide: { $0 == .range }) { fact in
+            switch fact {
+            case .state:
+                CompactInfo(String(localized: "Estado"), value: part.status == 0 ? "Normal" : String(localized: "Com problema (\(part.status))"))
+            case .recording:
+                CompactInfo(String(localized: "Em gravação"), value: part.isCurrent ? String(localized: "Sim") : String(localized: "Não"))
+            case .range:
+                CompactInfo(String(localized: "Gravações de"), value: String(localized: "\(part.oldest ?? "") até \(part.newest ?? "")"))
+            case .use:
+                CompactInfo(String(localized: "Uso"), value: DiskModel.types.first { $0.code == part.type }?.label
+                    ?? String(localized: "Tipo \(part.type ?? 0)"))
+            }
         }
     }
 

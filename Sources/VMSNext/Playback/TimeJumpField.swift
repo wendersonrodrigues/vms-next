@@ -25,7 +25,7 @@ struct TimeJumpField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .default
-        field.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        field.font = .monospacedDigitSystemFont(ofSize: AppFont.size, weight: .regular)
         field.placeholderString = String(localized: "Horário")
         field.toolTip = String(localized: "Ir para um horário (por exemplo, 16:32:08) e tecle Enter")
         field.setAccessibilityLabel(String(localized: "Horário do vídeo"))

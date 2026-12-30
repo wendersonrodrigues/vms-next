@@ -24,13 +24,25 @@ struct Recording: Identifiable, Hashable {
     let sizeKB: Int
     let channel: Int
     /// 0 = principal (Main), 1 = extra (Extra), como o "StreamType" do OPFileQuery.
-    var stream = 0
-
+    var stream: Int
     /// Foto (Type "jpg" no OPFileQuery) em vez de vídeo.
-    var isPhoto: Bool { fileName.lowercased().hasSuffix(".jpg") }
+    let isPhoto: Bool
+    let kind: Kind
+
+    /// `kind` e `isPhoto` saem do nome uma vez só: a tela os consulta milhares de vezes por desenho.
+    init(fileName: String, begin: Date, end: Date, sizeKB: Int, channel: Int, stream: Int = 0) {
+        self.fileName = fileName
+        self.begin = begin
+        self.end = end
+        self.sizeKB = sizeKB
+        self.channel = channel
+        self.stream = stream
+        isPhoto = fileName.lowercased().hasSuffix(".jpg")
+        kind = Self.kind(of: fileName)
+    }
 
     /// O tipo vem entre colchetes no nome: ".../00.00.00-00.15.00[R][@a1b][0].h264".
-    var kind: Kind {
+    private static func kind(of fileName: String) -> Kind {
         guard let open = fileName.firstIndex(of: "["),
               let close = fileName[open...].firstIndex(of: "]") else { return .other }
         return Kind(rawValue: String(fileName[fileName.index(after: open) ..< close])) ?? .other

@@ -8,16 +8,40 @@ struct OnvifInfoView: View {
     @EnvironmentObject private var store: CameraStore
     @StateObject private var model = OnvifInfoModel()
 
+    private enum Fact { case manufacturer, model, firmware, serial, address, service }
+
+    private var facts: [Fact] {
+        var facts: [Fact] = [.manufacturer, .model]
+        if model.info?.firmware != nil { facts.append(.firmware) }
+        if model.info?.serial != nil { facts.append(.serial) }
+        return facts + [.address, .service]
+    }
+
+    /// Série e endereço do serviço na linha toda, com o texto inteiro selecionável.
+    @ViewBuilder
+    private func fact(_ fact: Fact) -> some View {
+        switch fact {
+        case .manufacturer:
+            CompactInfo(String(localized: "Fabricante"), value: model.info?.manufacturer ?? camera.onvif?.manufacturer ?? "—")
+        case .model:
+            CompactInfo(String(localized: "Modelo"), value: model.info?.model ?? camera.onvif?.model ?? "—")
+        case .firmware:
+            CompactInfo("Firmware", value: model.info?.firmware ?? "—")
+        case .serial:
+            LabeledContent("Número de série", value: model.info?.serial ?? "—")
+                .textSelection(.enabled)
+        case .address:
+            CompactInfo(String(localized: "Endereço IP"), value: camera.host)
+        case .service:
+            LabeledContent("Serviço ONVIF", value: camera.onvif?.deviceURL(host: camera.host)?.absoluteString ?? "—")
+                .textSelection(.enabled)
+        }
+    }
+
     var body: some View {
         Form {
             Section {
-                LabeledContent("Fabricante", value: model.info?.manufacturer ?? camera.onvif?.manufacturer ?? "—")
-                LabeledContent("Modelo", value: model.info?.model ?? camera.onvif?.model ?? "—")
-                if let firmware = model.info?.firmware { LabeledContent("Firmware", value: firmware) }
-                if let serial = model.info?.serial { LabeledContent("Número de série", value: serial) }
-                LabeledContent("Endereço IP", value: camera.host)
-                LabeledContent("Serviço ONVIF", value: camera.onvif?.deviceURL(host: camera.host)?.absoluteString ?? "—")
-                    .textSelection(.enabled)
+                FieldPairs(facts, twoFrom: CompactLayout.longPair, wide: { $0 == .serial || $0 == .service }) { fact($0) }
             } header: {
                 Text("Câmera ONVIF")
             } footer: {
@@ -43,7 +67,7 @@ struct OnvifInfoView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .pageForm()
         .task(id: camera.id) { await model.load(camera: camera, password: store.password(for: camera)) }
         .sheet(isPresented: Binding(get: { model.diagnosticText != nil }, set: { if !$0 { model.diagnosticText = nil } })) {
             DiagnosticSheet(text: model.diagnosticText ?? "").sheetControls()

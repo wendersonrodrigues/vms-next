@@ -18,7 +18,7 @@ struct MosaicGrid: View {
                 autoGrid(mosaic)
             }
         }
-        .background(Theme.stageGap)
+        .background(Theme.canvas)
     }
 
     private func open(_ tile: GridTile) {
@@ -109,7 +109,7 @@ struct MosaicGrid: View {
             .dropDestination(for: String.self, action: drop)
         } else {
             ZStack {
-                Theme.stage
+                Theme.canvas
                 VStack(spacing: 8) {
                     Image(systemName: "plus.viewfinder").font(.title2)
                     Text("Arraste uma câmera da lista para cá").font(.caption)
@@ -119,7 +119,7 @@ struct MosaicGrid: View {
                     .menuIndicator(.hidden)
                         .fixedSize()
                 }
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(.secondary)
             }
             .dropDestination(for: String.self, action: drop)
         }

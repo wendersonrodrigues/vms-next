@@ -57,7 +57,7 @@ struct CameraListView: View {
                     .onExitCommand { ui.cameraQuery = "" }
             }
             .padding(.horizontal, Space.s)
-            .frame(height: 30)
+            .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: Radius.small).fill(Theme.surfaceHigh))
             .overlay(RoundedRectangle(cornerRadius: Radius.small)
                 .stroke(searchFocused ? Theme.accent : Theme.stroke, lineWidth: searchFocused ? 2 : 1))
@@ -125,14 +125,16 @@ struct CameraListView: View {
 
     private var allRow: some View {
         HStack(spacing: Space.s) {
-            RowIcon(name: "square.grid.2x2")
-            Text("Todas as câmeras").lineLimit(1)
+            HStack(spacing: MenuMetrics.gap) {
+                MenuIcon(name: "square.grid.2x2")
+                Text("Todas as câmeras").font(AppFont.body).lineLimit(1)
+            }
             Spacer(minLength: 0)
             Text("\(store.standaloneCameras.count)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .frame(height: 34)
+        .frame(height: MenuMetrics.row)
         .accessibilityElement(children: .combine)
         .help("Mosaico de todas as câmeras avulsas. Arraste os itens abaixo para mudar a ordem.")
     }
@@ -373,19 +375,6 @@ private enum RowStatus {
     var size: CGFloat { self == .recording ? 8 : 6 }
 }
 
-private struct RowIcon: View {
-    let name: String
-
-    var body: some View {
-        Group {
-            if name == "video" { CameraGlyph() } else { Image(systemName: name) }
-        }
-        .foregroundStyle(.secondary)
-        .frame(width: 18)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Linha de câmera, canal, metade ou NVR: com o mouse em cima, o fim dela dá lugar a Configurações e ao "⋯".
 private struct CameraRow<Actions: View>: View {
     let title: String
@@ -405,10 +394,11 @@ private struct CameraRow<Actions: View>: View {
     var body: some View {
         // O vermelho fica à vista junto dos botões; os outros dão lugar a eles.
         let keepsDot = status == .recording
-        HStack(spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                RowIcon(name: icon)
-                Text(title).lineLimit(1)
+        HStack(spacing: Space.xs) {
+            HStack(spacing: MenuMetrics.gap) {
+                MenuIcon(name: icon)
+                // Corta no meio: os dois quadros de um canal só diferem no fim do nome.
+                Text(title).font(AppFont.body).lineLimit(1).truncationMode(.middle)
             }
             .accessibilityElement(children: .combine)
             .accessibilityValue(status?.text ?? detail ?? "")
@@ -439,10 +429,10 @@ private struct CameraRow<Actions: View>: View {
             }
         }
         .overlay(alignment: .trailing) { buttons(showsDot: keepsDot).accessibilityHidden(hidesButtons) }
-        .frame(height: 34)
+        .frame(height: MenuMetrics.row)
         .contentShape(Rectangle())
         .onHover { hover.on = $0 }
-        .help(status?.text ?? "")
+        .help([title, status?.text].compactMap { $0 }.joined(separator: " · "))
     }
 
     private func buttons(showsDot: Bool) -> some View {
@@ -453,7 +443,7 @@ private struct CameraRow<Actions: View>: View {
             if let onSettings {
                 Button(action: onSettings) {
                     Image(systemName: ViewMode.settings.symbol)
-                        .frame(width: Self.buttonWidth, height: 26)
+                        .frame(width: Self.buttonWidth, height: MenuMetrics.row)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -464,7 +454,7 @@ private struct CameraRow<Actions: View>: View {
                 actions()
             } label: {
                 Image(systemName: "ellipsis")
-                    .frame(width: Self.buttonWidth, height: 26)
+                    .frame(width: Self.buttonWidth, height: MenuMetrics.row)
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -501,14 +491,14 @@ private struct GroupRowButtons<Actions: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             if let onSettings {
-                Button(action: onSettings) { Color.clear.frame(width: 24, height: 26) }
+                Button(action: onSettings) { Color.clear.frame(width: 24, height: MenuMetrics.row) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Configurações de \(title)"))
             }
             Menu {
                 actions()
             } label: {
-                Color.clear.frame(width: 24, height: 26)
+                Color.clear.frame(width: 24, height: MenuMetrics.row)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)

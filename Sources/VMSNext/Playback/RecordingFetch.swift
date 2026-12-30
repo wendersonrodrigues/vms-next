@@ -5,15 +5,19 @@ import Foundation
 protocol RecordingFetching: AnyObject {
     /// Chegou mais vídeo.
     var onProgress: (() -> Void)? { get set }
-    /// nil = terminou; texto = erro.
-    var onEnd: ((String?) -> Void)? { get set }
+    /// nil = terminou. `DVRIPError.closed` = caiu no meio, sem erro nenhum.
+    var onEnd: ((Error?) -> Void)? { get set }
     /// A retomada passou do ponto sem emendar: o trecho fica como estava.
     var onResumeFailed: (() -> Void)? { get set }
+    /// Tudo o que chegou da rede, mesmo o que foi jogado fora.
+    var bytesReceived: Int { get }
     func start(from: Date, resuming: Bool) async
     /// Só no caminho direto: segura e solta o envio do equipamento.
     func pause()
     func resume()
     func stop()
+    /// Como `stop()`, e volta quando o equipamento responde ao Stop, ou em 2 s. Vale também depois de um `stop()`.
+    func stopAndWait() async
 }
 
 /// Uma transmissão do equipamento para tocar: Claim na conexão de mídia e Start na sessão principal. Com um trecho,
@@ -27,8 +31,9 @@ final class RecordingFetch: RecordingFetching {
     private let trace: PlaybackTrace?
 
     var onProgress: (() -> Void)?
-    var onEnd: ((String?) -> Void)?
+    var onEnd: ((Error?) -> Void)?
     var onResumeFailed: (() -> Void)?
+    var bytesReceived: Int { gate.bytesReceived }
 
     private var client: DVRIPClient?
     private var media: DVRIPMediaConnection?
@@ -83,8 +88,7 @@ final class RecordingFetch: RecordingFetching {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.streamDidEnd(clean: clean, failure: nil) } }
             }
             media.onFailure = { @Sendable [weak self] error in
-                let message = error.localizedDescription
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.streamDidEnd(clean: false, failure: message) } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.streamDidEnd(clean: false, failure: error) } }
             }
 
             var command = parameters(from: from)
@@ -108,8 +112,22 @@ final class RecordingFetch: RecordingFetching {
             // Abandonado com o pedido a caminho: o Stop de `stop()` pode ter passado na frente dele.
             if stopped { sendStop() }
         } catch {
-            streamDidEnd(clean: false, failure: error.localizedDescription)
+            streamDidEnd(clean: false, failure: Self.requestFailure(error))
         }
+    }
+
+    /// Erro do pedido. A sessão que fechou antes do vídeo tem texto próprio, e `.closed` no `onEnd` é só a
+    /// transmissão cortada: vai como erro de rede, com o texto de sempre.
+    static func requestFailure(_ error: Error) -> Error {
+        guard case DVRIPError.closed = error else { return error }
+        return NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNABORTED),
+                       userInfo: [NSLocalizedDescriptionKey: error.localizedDescription])
+    }
+
+    /// O que a reprodução e as capas mostram de um erro do `onEnd`.
+    static func text(_ error: Error) -> String {
+        if case DVRIPError.closed = error { return String(localized: "A conexão caiu antes do fim do vídeo.") }
+        return error.localizedDescription
     }
 
     func pause() { media?.pause() }
@@ -133,7 +151,6 @@ final class RecordingFetch: RecordingFetching {
         stopTasks.append(Task { _ = try? await client.command(code: 1420, name: "OPPlayBack", payload: command) })
     }
 
-    /// Como `stop()`, e volta quando o equipamento responde ao Stop, ou em 2 s. Vale também depois de um `stop()`.
     func stopAndWait() async {
         stop()
         await Self.wait(upTo: .seconds(2)) { [self] in
@@ -178,7 +195,7 @@ final class RecordingFetch: RecordingFetching {
     }
 
     /// Fim da transmissão: pela mensagem de fim, conexão fechada ou erro.
-    func streamDidEnd(clean: Bool, failure: String?) {
+    func streamDidEnd(clean: Bool, failure: Error?) {
         guard !stopped, !ended else { return }
         ended = true
         media?.close()
@@ -190,7 +207,7 @@ final class RecordingFetch: RecordingFetching {
             onResumeFailed?()
             return
         }
-        onEnd?(whole ? nil : failure ?? String(localized: "A conexão caiu antes do fim do vídeo."))
+        onEnd?(whole ? nil : failure ?? DVRIPError.closed)
     }
 
     private func parameters(from start: Date) -> [String: Any] {
@@ -232,7 +249,7 @@ final class FetchGate: @unchecked Sendable {
     private var head: StreamHead
     private var resuming = false
     private var closed = false
-    private var received = false
+    private var bytes = 0
     /// A retomada achou o quadro-chave e o trecho voltou a receber.
     private var spliced = false
     /// Quadros-chave do que esta transmissão trouxe: no caminho direto e na retomada ainda sem emenda.
@@ -243,6 +260,8 @@ final class FetchGate: @unchecked Sendable {
         self.head = head
     }
 
+    var bytesReceived: Int { lock.withLock { bytes } }
+
     func setResuming(_ value: Bool) { lock.withLock { resuming = value } }
 
     /// Retomada que ainda não emendou.
@@ -252,7 +271,7 @@ final class FetchGate: @unchecked Sendable {
     /// que já estava guardado.
     var receivedKey: Date? {
         lock.withLock {
-            guard received else { return nil }
+            guard bytes > 0 else { return nil }
             // Sem emenda, o que o trecho já tinha não conta.
             if resuming, !spliced { return index.keys.last?.time }
             return segment?.lastTime ?? index.keys.last?.time
@@ -262,7 +281,7 @@ final class FetchGate: @unchecked Sendable {
     func write(_ data: Data) -> Result {
         lock.withLock {
             guard !closed else { return .closed }
-            received = true
+            bytes += data.count
             let data = head.filter(data)
             // Jogado fora: não é gravado, mas o equipamento está mandando.
             guard !data.isEmpty else { return .taken(data) }

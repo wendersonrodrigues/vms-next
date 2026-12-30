@@ -60,6 +60,7 @@ struct RecorderChannelView<Content: View>: View {
             }
             .padding(.horizontal, Space.xl)
             .padding(.vertical, Space.m)
+            .pageColumn()
             Divider()
         }
     }

@@ -59,7 +59,7 @@ enum SettingsSearch {
 
     private static func fields(_ spec: ConfigFormSpec) -> [String] {
         spec.sections.flatMap { section in
-            [section.title] + section.fields.flatMap { [$0.title, $0.original].compactMap { $0 } }
+            [section.title] + section.fields.flatMap { [$0.title, $0.original].compactMap { $0 } + $0.searchNames }
         }
     }
 
@@ -137,7 +137,7 @@ enum SettingsSearch {
         return definitions.flatMap { [$0.title, $0.original] + $0.originalNames.values }
             + alarmActions(SmartAlertModel.actionSpecs.filter { actions.contains($0.key) }
                            + SmartAlertModel.delaySpecs.filter { delays.contains($0.key) })
-            + [String(localized: "Avisar com menos de"), "Limite inferior",
+            + [String(localized: "Avisar com menos de"), String(localized: "Avisar com espaço livre abaixo de"), "Limite inferior",
                String(localized: "Reiniciar quando o cartão falhar"), "RebootEnable"]
     }
 

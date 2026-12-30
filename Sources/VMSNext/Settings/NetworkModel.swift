@@ -65,6 +65,7 @@ final class NetworkModel: SettingsDraft {
     private let wifiName = "NetWork.Wifi"
     private let onvifName = "NetWork.OnvifPwdCheckout"
     private static let onvifPortKeys = ["OnvifPort", "Port"]
+    static let portRange = 1 ... 65535
 
     init(camera: Camera) {
         self.camera = camera
@@ -146,8 +147,8 @@ final class NetworkModel: SettingsDraft {
                 return String(localized: "DNS inválido: \(value)")
             }
         }
-        if !(1 ... 65535).contains(httpPort) { return String(localized: "Porta HTTP inválida") }
-        if let onvifPort, !(1 ... 65535).contains(onvifPort) { return String(localized: "Porta ONVIF inválida") }
+        if !Self.portRange.contains(httpPort) { return String(localized: "Porta HTTP inválida") }
+        if let onvifPort, !Self.portRange.contains(onvifPort) { return String(localized: "Porta ONVIF inválida") }
         return nil
     }
 

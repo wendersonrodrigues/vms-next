@@ -12,7 +12,7 @@ struct DevicesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s) {
-                Text("Meus equipamentos").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Meus equipamentos").font(AppFont.heading).accessibilityAddTraits(.isHeader)
                 DevicesTable(items: items, layout: model.layout, onEdit: onEdit, onSettings: onSettings,
                              onSync: { model.syncingGroup = $0 })
                     .themedCard()

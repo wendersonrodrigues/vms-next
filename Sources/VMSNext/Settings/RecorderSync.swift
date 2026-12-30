@@ -161,7 +161,7 @@ struct RecorderSyncSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            Text(String(format: String(localized: "Sincronizar canais do %@"), model.group)).font(.headline)
+            Text(String(format: String(localized: "Sincronizar canais do %@"), model.group)).font(AppFont.heading)
             Text("Compara a lista do app com as câmeras que estão configuradas no NVR. Marque o que deve mudar.")
                 .foregroundStyle(.secondary)
             Group {

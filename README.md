@@ -68,7 +68,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/ao-vivo-mosaico.jpg" alt="Câmeras ao vivo no mosaico">
-      <p align="center"><sub>Mosaico com a lista de câmeras ao lado e os modelos de tela no alto.</sub></p>
+      <p align="center"><sub>Mosaico com a lista de câmeras ao lado e o modelo de tela no alto.</sub></p>
       <h3>Ao vivo, do seu jeito</h3>
       <p>Modelos de tela prontos ou personalizados, arrastar câmeras para os quadros e rodízio de telas. Câmeras de
       lente dupla viram dois quadros com um só vídeo. Passe o mouse num quadro para ver o nome, <b>PTZ</b>, som, foto e gravar; o controle de
@@ -142,11 +142,11 @@
 - **Equipamentos**, no pé da lista, mostra quantos estão conectados e abre Dispositivos.
 
 ### Início
-- Painel com **temperatura** da sua cidade, as **câmeras** com miniatura atualizada a cada minuto, os **últimos alertas** com foto, a **situação** dos equipamentos e o **armazenamento** de cada disco, com a origem (HD do NVR ou cartão da câmera) e o tipo de gravação (cíclica ou para quando enche). As miniaturas ficam só na memória do app; nada é gravado no disco.
+- Painel com **temperatura** da sua cidade, as **câmeras** com miniatura atualizada a cada minuto, os **últimos alertas** com foto, a **situação** dos equipamentos e o **armazenamento** de cada disco, com a origem (HD do NVR ou cartão da câmera) e o tipo de gravação (cíclica ou para quando enche). As miniaturas ficam só na memória do app; nada é gravado no disco. A câmera dividida aparece em dois quadros, como na lista.
 - **Conexão de cada equipamento** (conectado, sem conexão e o motivo) com atalhos para o ao vivo e as configurações.
 
 ### Ao vivo
-- **Modelos de tela**: Auto (todas as câmeras no melhor tamanho), 1, 4, 1 grande + 5, 1 grande + 7, 9 e 16, em botões no alto da janela (um menu, quando ela está estreita).
+- **Modelos de tela**: Auto (todas as câmeras no melhor tamanho), 1, 4, 1 grande + 5, 1 grande + 7, 9 e 16, no alto da janela. Aparece só o escolhido; os outros abrem ao passar o mouse e estão também no menu Mosaico.
 - **Arrastar e soltar** câmeras da lista para os quadros; cada modelo guarda as posições.
 - **Modelos personalizados**: grade de até 6 × 6 com quadros juntados.
 - **Rodízio de telas**: passa sozinho pelas telas escolhidas, com tempo ajustável.
@@ -171,7 +171,7 @@
 
 ### Gravações
 - A câmera vem da lista ao lado e a busca do dia é automática.
-- **Linha do tempo** de 0 h a 24 h com uma faixa por tipo (alarme, movimento, manual e contínua), hora ao passar o mouse e clique para assistir daquele momento; clicar numa faixa toca aquele tipo, e a faixa que não está tocando fica apagada.
+- **Linha do tempo** de 0 h a 24 h com uma faixa por tipo (alarme, movimento, manual e contínua), hora ao passar o mouse e clique para assistir. Num trecho que ainda não está no Mac, o primeiro clique toca do início e o segundo vai ao ponto clicado; clicar numa faixa toca aquele tipo, e a faixa que não está tocando fica apagada.
 - **Zoom na linha do tempo** com a roda do mouse ou em 24 h, 6 h, 1 h e 15 min; para andar pelo dia, arraste a linha, use **‹ ›** ou a miniatura do dia. No NVR com muitos canais, a roda sobre eles rola a lista; use ⌘ com a roda ou a régua para o zoom.
 - **Anterior e próximo** seguem o tipo que está tocando; clique no nome da faixa (Movimento, por exemplo) para andar por outro tipo.
 - Barra de data com **‹ ›** de dia em dia, **calendário** que marca os dias com gravação e os dias com vídeo baixado, **Hoje** e o painel **Arquivos** ao lado do vídeo.
@@ -187,7 +187,7 @@
 - **Zoom digital** e **foto do quadro**, inteira ou só da parte ampliada.
 - **Um trecho atrás do outro**: ao fim de um trecho, o próximo toca sozinho, com a mesma velocidade e o mesmo som; num intervalo sem gravação, um aviso oferece **Continuar** no trecho ou no dia seguinte.
 - **Painel Arquivos** ao lado do vídeo, com a capa de cada vídeo, filtro por tipo e a fila de downloads; em **Expandir**, uma tabela para escolher vários e baixar de uma vez.
-- **Downloads em fila**, um por vez em cada equipamento. **Baixados** mostra só o que já está no Mac, mesmo com o equipamento desligado; um download que para no meio é avisado e não vira MP4 cortado.
+- **Downloads em fila**, um por vez em cada equipamento, com porcentagem, velocidade e tempo que falta. Se a conexão cai, o app tenta de novo sozinho e **continua de onde parou**. **Baixados** mostra só o que já está no Mac, mesmo com o equipamento desligado; um download que para no meio é avisado e não vira MP4 cortado.
 - **Tag no segundo exato**: a tag marca também o ponto do vídeo, e a marca na linha do tempo toca dali.
 - **Vídeos assistidos** ficam guardados até a próxima abertura do app, no limite escolhido em Preferências; rever não busca de novo no equipamento.
 - **Prévia** ao passar o mouse na linha do tempo e na barra de tempo, só com o que já está no Mac.
@@ -223,7 +223,7 @@
 - **Procurar na rede** e **Adicionar** ficam na barra da janela.
 
 ### Configurações (das câmeras)
-Configurações embutidas na janela, para a câmera, o NVR ou o canal escolhido na lista. As categorias ficam sempre ao lado da lista de equipamentos, com **Buscar ajuste** no alto, e a tela continua a mesma ao trocar de câmera. Em janela estreita (menos de 980 pontos), a lista de equipamentos se recolhe e o botão dela a traz de volta no lugar das categorias. Só aparecem as telas e opções que o equipamento informa ter (capacidades `SystemFunction`, `EncodeCapability` e outras). Cada tela mostra só os ajustes: a explicação aparece no **ⓘ** ao lado.
+Configurações embutidas na janela, para a câmera, o NVR ou o canal escolhido na lista. As categorias ficam sempre ao lado da lista de equipamentos, com **Buscar ajuste** no alto, e a tela continua a mesma ao trocar de câmera. Os ajustes curtos ficam lado a lado e acompanham a largura da janela. Em janela estreita (menos de 980 pontos), a lista de equipamentos se recolhe e o botão dela a traz de volta no lugar das categorias. Só aparecem as telas e opções que o equipamento informa ter (capacidades `SystemFunction`, `EncodeCapability` e outras). Cada tela mostra só os ajustes: a explicação aparece no **ⓘ** ao lado.
 
 - **Imagem e visão noturna**: brilho, contraste, saturação, matiz, espelhar, virar, contraluz, anti-cintilação e os modos de visão noturna (colorida, infravermelha e luz dupla), com a **foto da própria câmera** como prévia (cores e espelhamento na hora, antes de salvar); sem foto, a ilustração de cada ajuste.
 - **Exposição e ajustes finos**: modo de exposição com os tempos da câmera, ganho, faixa dinâmica (WDR), ruído, estilo e filtro IR.

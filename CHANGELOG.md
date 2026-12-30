@@ -1,5 +1,31 @@
 # Novidades
 
+## 2.1.0 — 30/12/2026
+
+**Downloads que não se perdem e uma interface mais leve.** Os downloads continuam de onde pararam, as Configurações ficaram compactas e acompanham a janela, e o app inteiro ganhou letras, menus e cores mais discretos.
+
+- **Downloads que continuam de onde pararam**: se a conexão cai, o app espera um pouco e tenta de novo sozinho, até 5 vezes, sem baixar tudo outra vez. Depois disso, **Tentar de novo** continua do mesmo ponto.
+- **Porcentagem, velocidade e tempo que falta** em cada download, na lista, na tabela e embaixo da linha do tempo.
+- **Um envio por vez em cada equipamento**: câmeras diferentes baixam juntas; os canais de um NVR dividem a mesma vez. Ao tocar um vídeo que ainda está no equipamento, o download dele espera e depois continua.
+- **Senha recusada não é repetida** nos downloads: os daquele equipamento param e a lista diz para corrigir a senha, para a câmera não bloquear o acesso.
+- **Clique na linha do tempo**: num trecho que ainda não está no Mac, o primeiro clique toca do início e o segundo vai ao ponto clicado. No que já está no Mac, vai direto ao ponto.
+- **Calendário e painel Arquivos** abrem sem travar o vídeo, mesmo em dias com muitas gravações.
+- **Seta da data**: fica parada no lugar quando o dia muda. O painel Arquivos ganhou o ícone de painel lateral.
+- **Modelos de tela recolhidos** no Ao vivo: aparece só o escolhido, e os outros abrem ao passar o mouse ou com o teclado. A lista está também no menu Mosaico. O rodízio ficou só com o ícone.
+- **Configurações mais compactas**: ajustes curtos lado a lado, inclusive na janela menor, em todas as telas das câmeras e do NVR, nas Preferências e nos editores.
+- **Números em caixas de digitar**, sem as setinhas, com a unidade dentro da caixa. O **ⓘ** diz a unidade e a faixa aceita; um número fora dela vira o limite mais próximo.
+- **Letras menores e padronizadas** em todo o app, com títulos e botões mais leves. Os menus de Configurações e Preferências têm ícones finos, nomes alinhados e mais espaço.
+- **Lista de câmeras menor**: linhas mais baixas e coluna mais estreita, para sobrar tela para o vídeo.
+- **Imagem e visão noturna**: cada imagem fica ao lado dos ajustes dela.
+- **Exposição**: o tempo do obturador aparece em milissegundos (ms).
+- **Configurações e Preferências acompanham a janela**: numa janela larga, os ajustes e as imagens usam o espaço em vez de ficarem presos num canto.
+- **Barra de rolagem fina**, só o traço flutuando, sem fundo, em todo o app.
+- **Início**: a câmera dividida aparece em dois quadros, como na lista. Os quadros ficaram menores e, com o mouse em cima, só têm um zoom leve, sem brilho em volta. Os botões do app também perderam o brilho.
+- **Tema claro**: o topo do Início ganhou uma imagem de dia, e o fundo do mosaico ficou claro.
+- **Mosaico com fundo de uma cor só**, igual à do menu. O nome e os botões ficam sobre a imagem, e o som fica sempre no canto direito.
+- **Menu lateral** com mais espaço entre os ícones.
+- **Tempo do rodízio e tamanho dos arquivos gravados no Mac** aceitam qualquer valor, não só de 5 em 5.
+
 ## 2.0.0 — 29/12/2026
 
 **Design totalmente novo.** Esta é a maior mudança visual e de uso desde a primeira versão do VMS Next: todas as telas foram redesenhadas, do Início às Configurações, nos temas claro e escuro. A navegação ficou mais simples, as imagens das câmeras ganharam espaço e os comandos aparecem onde você precisa deles.

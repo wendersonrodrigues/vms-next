@@ -2,7 +2,8 @@
 "\n== OPFileQuery (tipo · stream · máscara → código, arquivos)\n" = "\n== OPFileQuery (type · stream · mask → code, files)\n";
 "\nFalha ao conectar: %@\n" = "\nConnection failed: %@\n";
 " O app vai perder o acesso ao equipamento." = " The app will lose access to the device.";
-" foto(s) antes do evento" = " photo(s) before the event";
+"fotos" = "photos";
+"foto" = "photo";
 "%@ até %@" = "%@ to %@";
 "%@ de %@" = "%@ of %@";
 "%@ dia inteiro" = "%@ all day";
@@ -127,8 +128,6 @@
 "Apagar conta" = "Delete account";
 "Apagar este modelo" = "Delete this layout";
 "Apagar este passo do rodízio" = "Delete this rotation step";
-"Apagar gravações antigas: nunca" = "Delete old recordings: never";
-"Apagar gravações com mais de %lld dias" = "Delete recordings older than %lld days";
 "Apagar grupo" = "Delete group";
 "Apagar o grupo %@" = "Delete group %@";
 "Apagar o grupo %@?" = "Delete group %@?";
@@ -175,7 +174,6 @@
 "Avisa quando o equipamento perde a conexão com a rede." = "Alerts when the device loses its network connection.";
 "Avisa quando o espaço livre cai abaixo do limite escolhido." = "Alerts when free space drops below the chosen limit.";
 "Avisa quando outro aparelho da rede usa o mesmo endereço IP." = "Alerts when another device on the network uses the same IP address.";
-"Avisar com menos de %lld%% livre" = "Alert below %lld%% free";
 "Avisar programas no computador" = "Notify programs on the computer";
 "Avisar sobre novas versões" = "Notify about new versions";
 "Aviso na tela do gravador" = "On-screen notice on the recorder";
@@ -211,8 +209,6 @@
 "Canal D%02d gravado no NVR." = "Channel D%02d recorded on the NVR.";
 "Canal ativo (Habilitar)" = "Channel active (Enable)";
 "Canal remoto" = "Remote channel";
-"Canal remoto: %lld" = "Remote channel: %lld";
-"Canal: %lld" = "Channel: %lld";
 "Cancelado" = "Canceled";
 "Cancelar" = "Cancel";
 "Cancelar o download" = "Cancel the download";
@@ -235,7 +231,6 @@
 "CloudID (número de série)" = "CloudID (serial number)";
 "Codificação inteligente" = "Smart encoding";
 "Colorida (luz das estrelas)" = "Color (starlight)";
-"Colunas: %lld" = "Columns: %lld";
 "Com DHCP o roteador escolhe o IP e ele pode mudar. Para câmeras de segurança, um IP fixo é mais confiável." = "With DHCP the router picks the IP and it may change. For security cameras, a fixed IP is more reliable.";
 "Com ela dá para voltar tudo depois em Manutenção → Importar cópia." = "With it you can restore everything later in Maintenance → Import backup.";
 "Com o VMS Next aberto, grava no Mac dentro do horário abaixo. O botão Gravar da câmera grava na hora, a qualquer momento." = "While VMS Next is open, records on the Mac during the hours below. The camera's Record button records right away, at any time.";
@@ -255,7 +250,6 @@
 "Conectando…" = "Connecting…";
 "Conexão" = "Connection";
 "Conexão dos equipamentos" = "Device connections";
-"Conferir a cada %lld min" = "Check every %lld min";
 "Config. de gravação" = "Recording settings";
 "Configuração" = "Settings";
 "Configuração alterada: %@" = "Settings changed: %@";
@@ -387,7 +381,6 @@
 "Editar…" = "Edit…";
 "Em dia" = "On time";
 "Em gravação" = "Recording";
-"Em microssegundos (1000 µs = 1 ms), de 100 a 80000." = "In microseconds (1000 µs = 1 ms), from 100 to 80000.";
 "Em rede lenta, a fluidez reduz a qualidade para o vídeo não travar." = "On a slow network, smoothness lowers quality so the video doesn't stall.";
 "Em uso" = "In use";
 "Endereço" = "Address";
@@ -612,7 +605,6 @@
 "Linha %lld" = "Line %lld";
 "Linha de aviso" = "Alert line";
 "Linha de aviso sobre a imagem" = "Alert line over the image";
-"Linhas: %lld" = "Rows: %lld";
 "Luz ao detectar movimento" = "Light on motion";
 "Luz branca" = "White light";
 "Luz quente" = "Warm light";
@@ -678,7 +670,6 @@
 "Máxima (Ultra alta)" = "Maximum";
 "Média" = "Medium";
 "Mês/Dia/Ano" = "Month/Day/Year";
-"Mínimo 5000 MB. Quando chegar nele, a gravação para ou apaga as mais antigas." = "Minimum 5000 MB. When reached, recording stops or deletes the oldest.";
 "NTSC (Brasil, Américas)" = "NTSC (Brazil, Americas)";
 "NVR (vazio = câmera avulsa)" = "NVR (empty = standalone camera)";
 "Nenhum" = "None";
@@ -737,8 +728,6 @@
 "Nível %lld" = "Level %lld";
 "Número de série" = "Serial number";
 "Número do equipamento no cabo; igual ao das chaves do motor." = "Device number on the cable; same as the motor's DIP switches.";
-"Número do preset: %lld" = "Preset number: %lld";
-"Número: %lld" = "Number: %lld";
 "O Brasil não usa horário de verão desde 2019; deixe desligado." = "Brazil hasn't used daylight saving time since 2019; leave it off.";
 "O IP lido (%@) não bate com o endereço usado (%@). A edição fica bloqueada por segurança; use \"Diagnóstico…\" e me envie o resultado." = "The IP read (%@) doesn't match the address in use (%@). Editing is locked for safety; use \"Diagnostics…\" and send me the result.";
 "O NVR não informou essa configuração. Use \"Diagnóstico…\" e me envie o resultado." = "The NVR didn't report this setting. Use \"Diagnostics…\" and send me the result.";
@@ -802,10 +791,9 @@
 "Parar de gravar" = "Stop recording";
 "Parar gravação no Mac" = "Stop recording on the Mac";
 "Parar o rodízio" = "Stop rotation";
-"Parar o rodízio de telas" = "Stop screen rotation";
 "Paridade" = "Parity";
 "Particionar o disco ainda não está disponível aqui; use o menu do equipamento." = "Disk partitioning isn't available here yet; use the device's menu.";
-"Passa sozinho pelas telas escolhidas · ⌥⌘R" = "Cycles through the chosen screens · ⌥⌘R";
+"Rodízio: passa sozinho pelas telas escolhidas · ⌥⌘R" = "Rotation: cycles through the chosen screens · ⌥⌘R";
 "Passo (velocidade)" = "Step (speed)";
 "Pasta das fotos" = "Photos folder";
 "Pasta das gravações no Mac" = "Recordings folder on the Mac";
@@ -967,15 +955,13 @@
 "Saturação" = "Saturation";
 "Saída" = "Output";
 "Saída %lld" = "Output %lld";
-"Saída automática: %lld min" = "Auto logout: %lld min";
-"Saída automática: nunca" = "Auto logout: never";
 "Saída da sessão" = "Sign-out";
 "Saída de alarme aplicada." = "Alarm output applied.";
 "Saídas de alarme" = "Alarm outputs";
 "Segunda" = "Monday";
 "Segundo plano" = "Background";
-"Segundos de gravação depois que o movimento termina (de 10 a 300)." = "Seconds of recording after the motion ends (10 to 300).";
-"Segundos que a sirene/relé fica ligada depois do alarme." = "Seconds the siren/relay stays on after the alarm.";
+"Quanto tempo a gravação continua depois que o movimento termina." = "How long the recording goes on after the motion ends.";
+"Quanto tempo a sirene ou o relé fica ligado depois do alarme." = "How long the siren or relay stays on after the alarm.";
 "Sem compensação: quem está no portão claro vira sombra" = "No compensation: the person at the bright gate becomes a shadow";
 "Sem câmera conectada" = "No camera connected";
 "Sem disco ou cartão" = "No disk or card";
@@ -1030,23 +1016,18 @@
 "Tailandês" = "Thai";
 "Tamanho da imagem do vídeo extra; depende da resolução do principal." = "Image size of the extra stream; depends on the main stream's resolution.";
 "Tamanho da imagem. Só aparecem as resoluções que a câmera suporta." = "Image size. Only the resolutions the camera supports are shown.";
-"Tamanho de cada arquivo: %lld min" = "Length of each file: %lld min";
-"Tamanho de cada arquivo: %lld minutos" = "Length of each file: %lld minutes";
 "Tamanho do pacote (MTU)" = "Packet size (MTU)";
 "Taxa de bits" = "Bitrate";
 "Tem a função" = "Has the feature";
 "Tem que ser o mesmo configurado no motor ou na speed dome." = "Must match what's set on the motor or speed dome.";
 "Tempo" = "Time";
 "Tempo de captura" = "Capture time";
-"Tempo de permanência: %lld s" = "Dwell time: %lld s";
 "Tempo em cada preset" = "Time at each preset";
-"Tempo em cada tela: %lld segundos" = "Time on each screen: %lld seconds";
 "Tempo ligado" = "Uptime";
 "Tempo máximo do obturador" = "Maximum shutter time";
 "Tempo mínimo do obturador" = "Minimum shutter time";
 "Tempo mínimo entre dois alarmes seguidos. Evita uma enxurrada de avisos." = "Minimum time between two consecutive alarms. Avoids a flood of alerts.";
 "Tempo sem uso até o menu do monitor ligado ao equipamento pedir a senha de novo. 0 = nunca." = "Idle time before the menu on the device's monitor asks for the password again. 0 = never.";
-"Tempos maiores clareiam a noite, mas borram quem se move." = "Longer times brighten the night but blur moving people.";
 "Tenta corrigir erros do disco. Pode levar alguns minutos e a gravação pode parar enquanto isso." = "Tries to fix disk errors. May take a few minutes and recording may stop meanwhile.";
 "Tentando novamente…" = "Retrying…";
 "Terça" = "Tuesday";
@@ -1267,7 +1248,7 @@
 "Escolher o dia no calendário" = "Choose the day on the calendar";
 "Hoje" = "Today";
 "Linha do tempo das gravações" = "Recordings timeline";
-"Lista dos arquivos gravados no dia, para tocar ou baixar um arquivo específico" = "List of the day's recorded files, to play or download a specific file";
+"Mostrar ou esconder o painel lateral: arquivos e downloads" = "Show or hide the side panel: files and downloads";
 "Mais opções" = "More options";
 "Próximo dia" = "Next day";
 
@@ -1394,7 +1375,7 @@
 "Duplo clique numa câmera abre em tela cheia; na barra de baixo ficam som, HD/SD, foto e Gravar." = "Double-click a camera to open it full screen; the bottom bar has sound, HD/SD, photo and Record.";
 "Zoom digital: roda do mouse em cima do quadro (amplia onde o mouse está), pinça no trackpad ou os botões da lateral; arraste para mover." = "Digital zoom: mouse wheel over the tile (zooms where the pointer is), trackpad pinch or the side buttons; drag to move.";
 "PTZ: o botão PTZ do quadro abre o controle no pé da lista de câmeras, com setas, zoom, foco, presets e ronda." = "PTZ: the tile's PTZ button opens the control at the bottom of the camera list, with arrows, zoom, focus, presets and tours.";
-"Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Clique num ponto para assistir dali." = "Choose the camera in the list: the timeline shows the day, with one lane and color per type (alarm, motion, manual, continuous). Click a point to watch from there.";
+"Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Num trecho que já está no Mac, o clique toca daquele ponto. No que ainda está no equipamento, o primeiro clique toca do início e o segundo vai ao ponto." = "Choose the camera in the list: the timeline shows the day, with one lane and color per type (alarm, motion, manual, continuous). In a clip already on the Mac, a click plays from that point. In one still on the device, the first click plays from the start and the second goes to the point.";
 "As setas ‹ › de cada tipo levam ao trecho anterior ou ao próximo. A data abre o calendário, que marca os dias com gravação e os dias com vídeo baixado." = "Each type's ‹ › arrows go to the previous or next clip. The date opens the calendar, which marks days with recordings and days with downloaded videos.";
 "Baixar salva em MP4 direto na pasta das Preferências; os baixados ficam com o selo No Mac. Tags marcam vídeos para achar depois, de qualquer dia." = "Download saves an MP4 straight to the folder set in Preferences; downloaded clips get the On this Mac badge. Tags mark videos to find later, from any day.";
 "Câmera sem cartão que grava no NVR: Editar câmera → Gravações → NVR (ou Cartão e NVR, com a chave para trocar)." = "Camera without a memory card that records to the NVR: Edit camera → Recordings → NVR (or Memory card and NVR, with a switch).";
@@ -1442,7 +1423,7 @@
 "Quanto a cabeça pode estar tombada para um lado." = "How far the head can be tilted to one side.";
 "Largura mínima do rosto" = "Minimum face width";
 "Altura mínima do rosto" = "Minimum face height";
-"Rostos menores que isso, em pixels, são ignorados (muito longe da câmera)." = "Faces smaller than this, in pixels, are ignored (too far from the camera).";
+"Rostos menores que isso são ignorados (muito longe da câmera)." = "Faces smaller than this are ignored (too far from the camera).";
 "%@: %lld%@" = "%@: %lld%@";
 "\n== Capacidades\n" = "\n== Capabilities\n";
 "não informou" = "not reported";
@@ -1472,8 +1453,6 @@
 "Outra (%lld)" = "Other (%lld)";
 "Voz do aviso" = "Alert voice";
 "O som que a câmera toca pelo alto-falante quando detecta." = "The sound the camera plays through its speaker when it detects.";
-"Repetir a voz: sem repetir" = "Repeat the voice: no repeat";
-"Repetir a voz a cada %lld s" = "Repeat the voice every %lld s";
 "Enquanto o alarme continuar, a câmera repete a voz nesse intervalo. 0 = toca uma vez." = "While the alarm continues, the camera repeats the voice at this interval. 0 = plays once.";
 "Horários em que a câmera pode tocar a voz de alarme" = "Times when the camera may play the alarm voice";
 "Fora dos horários marcados a câmera continua detectando e avisando, mas fica em silêncio. Útil para não tocar de dia, com gente em casa." = "Outside the marked times the camera still detects and alerts, but stays silent. Useful to avoid playing during the day with people at home.";
@@ -1920,7 +1899,6 @@
 "A cópia do Mac não abriu; tocando do equipamento" = "The copy on the Mac didn't open; playing from the device";
 "Tocando a cópia salva no Mac" = "Playing the copy saved on the Mac";
 "Vídeo inteiro já recebido" = "Whole video already received";
-"Vídeos assistidos: %lld GB" = "Watched videos: %lld GB";
 "O que você assiste fica guardado até a próxima abertura do app, para não buscar de novo no equipamento." = "What you watch is kept until the app is next opened, so it isn't fetched from the device again.";
 "Em uso: %@" = "In use: %@";
 "Limpar agora" = "Clear now";
@@ -1928,10 +1906,14 @@
 "Equipamento sem resposta. Mostrando só o que está no Mac." = "The device isn't responding. Showing only what is on the Mac.";
 "Nenhum vídeo baixado neste dia" = "No downloaded videos on this day";
 "Nenhuma foto baixada neste dia" = "No downloaded photos on this day";
-"A conexão caiu antes do fim. Baixe de novo." = "The connection dropped before the end. Download it again.";
-"O equipamento parou de enviar. Baixe de novo." = "The device stopped sending. Download it again.";
+"Sem espaço no Mac para baixar o vídeo. Libere espaço e tente de novo." = "Not enough space on the Mac to download the video. Free up some space and try again.";
+"Não foi possível guardar o vídeo no Mac." = "The video could not be stored on the Mac.";
 "O equipamento parou de enviar. Toque o vídeo de novo." = "The device stopped sending. Play the video again.";
 "A conexão caiu antes do fim do vídeo." = "The connection dropped before the end of the video.";
+"A conexão caiu antes do fim." = "The connection dropped before the end.";
+"O equipamento parou de enviar." = "The device stopped sending.";
+"falta %@" = "%@ left";
+"Caiu em %lld%%. Tenta de novo em %lld s (%lld de %lld)" = "Dropped at %lld%%. Retrying in %lld s (%lld of %lld)";
 "%@ · às %@" = "%@ · at %@";
 "Marcar às %@" = "Mark at %@";
 "Marcar %@ às %@" = "Mark %@ at %@";
@@ -1944,7 +1926,7 @@
 /* Ajuda: Gravações (etapa 3) */
 "Quando um trecho acaba, o próximo toca sozinho. Se houver um intervalo sem gravação, o botão Continuar leva ao trecho seguinte ou ao dia seguinte." = "When a clip ends, the next one plays by itself. If there is a gap with no recording, the Continue button goes to the next clip or the next day.";
 "Arquivos abre a lista do dia ao lado do vídeo. Em Expandir, ela vira uma tabela: escolha vários com ⌘ ou ⇧ e clique em Baixar." = "Files opens the day's list next to the video. Expand turns it into a table: choose several with ⌘ or ⇧ and click Download.";
-"Os downloads esperam numa fila, um por vez em cada equipamento. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado." = "Downloads wait in a queue, one at a time per device. The Downloaded button shows only what is already on the Mac, even with the device off.";
+"Os downloads esperam numa fila, um por vez em cada equipamento; os canais de um NVR dividem a mesma vez. Se a conexão cai, o app tenta de novo sozinho e continua de onde parou. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado." = "Downloads wait in a queue, one at a time per device; the channels of an NVR share the same turn. If the connection drops, the app tries again by itself and continues from where it stopped. The Downloaded button shows only what is already on the Mac, even with the device off.";
 "Uma tag colocada com o vídeo aberto marca também aquele segundo. Clique na marca na linha do tempo para tocar dali; o botão direito tira a marca." = "A tag added while a video is open also marks that second. Click the mark on the timeline to play from there; right-click to remove it.";
 "O que você assiste fica guardado até a próxima abertura do app, e rever não busca de novo no equipamento. O limite fica em Preferências, Arquivos." = "What you watch is kept until the app is next opened, and watching it again doesn't fetch it from the device. The limit is in Preferences, Files.";
 
@@ -1979,7 +1961,7 @@
 "Vídeo em tela cheia" = "Full-screen video";
 
 /* Ajuda: Ao vivo (etapa 4) */
-"No alto da janela ficam os modelos de tela, as páginas e o rodízio. Num modelo, arraste câmeras da lista para os quadros. Em janela estreita, os modelos viram um menu." = "The screen layouts, pages and screen rotation are at the top of the window. In a layout, drag cameras from the list onto the tiles. In a narrow window, the layouts become a menu.";
+"No alto da janela ficam os modelos de tela, as páginas e o rodízio. Aparece só o modelo escolhido; passe o mouse nele para ver os outros. Num modelo, arraste câmeras da lista para os quadros. Em janela estreita, os modelos viram um menu." = "The screen layouts, pages and screen rotation are at the top of the window. Only the chosen layout is shown; hover over it to see the others. In a layout, drag cameras from the list onto the tiles. In a narrow window, the layouts become a menu.";
 "Passe o mouse num quadro para ver o nome da câmera e os botões: PTZ, som, foto, gravar no Mac e abrir em tela única. Num quadro pequeno, os que não cabem continuam no botão direito." = "Move the mouse over a tile to see the camera name and the buttons: PTZ, sound, photo, record on the Mac and open in single view. On a small tile, the ones that don't fit are still in the right-click menu.";
 "Duplo clique num quadro abre a câmera em tela única. Embaixo dela ficam som, HD/SD, falar (o microfone do Mac sai no alto-falante da câmera), gravar no Mac, foto, PTZ, gravações e configurações." = "Double-click a tile to open the camera in single view. Below it are sound, HD/SD, talk (the Mac's microphone plays on the camera's speaker), record on the Mac, photo, PTZ, recordings and settings.";
 "Câmera dividida em tela única: no alto à direita dá para ver a imagem original ou pôr as lentes lado a lado, empilhadas ou uma no canto." = "Split camera in single view: at the top right you can show the original image or place the lenses side by side, stacked or one in the corner.";
@@ -2147,6 +2129,7 @@
 "O NVR só conta para a câmera ligada a um canal dele no app." = "The NVR only counts for a camera linked to one of its channels in the app.";
 "Procurar na rede e Adicionar ficam na barra da janela." = "Search the network and Add are in the window bar.";
 "Em janela estreita, tipo e local de gravação descem para baixo do nome, e os botões de cada linha viram um menu ⋯." = "In a narrow window, type and recording location move below the name, and each row's buttons become a ⋯ menu.";
+"Números se digitam na caixa, que já mostra a unidade. O ⓘ diz a faixa aceita; um número fora dela vira o limite mais próximo. Return confirma." = "Type numbers in the box, which already shows the unit. The ⓘ tells the accepted range; a number outside it becomes the nearest limit. Return confirms.";
 "Buscar ajuste, no alto das categorias, acha uma opção pelo nome ou pela explicação. Return abre o primeiro resultado e nunca salva a tela aberta." = "Search setting, at the top of the categories, finds an option by name or by its explanation. Return opens the first result and never saves the open screen.";
 "Salvar, embaixo à direita, fica aceso só com mudança. No NVR, com “Todos” escolhido, fica sempre aceso, porque copia o ajuste para todos os canais. Recarregar (⌘R) lê o equipamento de novo." = "Save, at the bottom right, is enabled only when something changed. On the NVR, with “All” chosen, it is always enabled, because it copies the setting to all channels. Reload (⌘R) reads the device again.";
 "Se você troca de tela com mudança não salva, a mudança fica guardada: embaixo aparece “as mudanças não foram salvas”, com Salvar agora e ×, por 1 minuto. Se o ajuste pede confirmação, Salvar agora também pede. Valor inválido: o aviso diz qual é e não oferece salvar." = "If you switch screens with unsaved changes, the change is kept: a notice appears at the bottom, “changes not saved”, with Save now and ×, for 1 minute. If the setting asks for confirmation, Save now asks too. Invalid value: the notice says which one and does not offer to save.";
@@ -2309,3 +2292,57 @@
 "Estilo 3" = "Style 3";
 "Corredor 1" = "Corridor 1";
 "Corredor 2" = "Corridor 2";
+
+/* Lista de downloads */
+"Tentar todos" = "Retry all";
+"Tentar agora" = "Retry now";
+"Espera o vídeo que está tocando" = "Waiting for the video that is playing";
+"Caiu em %lld%%. Vai tentar de novo (%lld de %lld)" = "Dropped at %lld%%. Will retry (%lld of %lld)";
+"A senha mudou. Tente de novo." = "The password changed. Try again.";
+"Senha recusada. Os downloads deste equipamento pararam; corrija a senha em Dispositivos." = "Password refused. Downloads from this device stopped; fix the password in Devices.";
+"Sem conexão depois de %lld tentativas." = "No connection after %lld attempts.";
+"Parou em %lld%%." = "Stopped at %lld%%.";
+"Andamento dos downloads" = "Download progress";
+"A foto está na fila deste equipamento" = "The photo is in this device's queue";
+"Vai tentar de novo" = "Will retry";
+"Espera o vídeo" = "Waiting for video";
+"Falhou" = "Failed";
+"Clique de novo para ir a este ponto" = "Click again to go to this point";
+
+/* Peças compactas das Configurações */
+"milissegundo" = "millisecond";
+"milissegundos" = "milliseconds";
+"segundo" = "second";
+"minuto" = "minute";
+"minutos" = "minutes";
+"hora" = "hour";
+"horas" = "hours";
+"por cento" = "percent";
+"kilobyte" = "kilobyte";
+"kilobytes" = "kilobytes";
+"megabyte" = "megabyte";
+"megabytes" = "megabytes";
+"gigabyte" = "gigabyte";
+"gigabytes" = "gigabytes";
+"kilobits por segundo" = "kilobits per second";
+"quadros por segundo" = "frames per second";
+"dia" = "day";
+"dias" = "days";
+"grau" = "degree";
+"graus" = "degrees";
+"De %@ a %@" = "From %@ to %@";
+"Em %@, de %@ a %@" = "In %@, from %@ to %@";
+"Recarregar (⌘R)" = "Reload (⌘R)";
+"Tempo do obturador" = "Shutter time";
+"a" = "to";
+"%@: do tempo mais curto ao mais longo. Tempos maiores clareiam a noite, mas borram quem se move." = "%@: from the shortest to the longest time. Longer times brighten the night but blur moving things.";
+"O tempo mínimo é maior que o máximo." = "The minimum time is greater than the maximum.";
+"Avisar com espaço livre abaixo de" = "Alert when free space is below";
+"Repetir a voz a cada" = "Repeat the voice every";
+"Número do preset" = "Preset number";
+"Número" = "Number";
+"Vídeos assistidos" = "Watched videos";
+"Quando chegar nele, a gravação para ou apaga as mais antigas." = "When it's reached, recording stops or deletes the oldest ones.";
+"Tempo em cada tela" = "Time on each screen";
+"Colunas" = "Columns";
+"Linhas" = "Rows";

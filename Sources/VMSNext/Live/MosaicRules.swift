@@ -36,11 +36,12 @@ enum MosaicRules {
     /// O alto da janela não comporta um botão por modelo: os modelos viram menu.
     /// `width`: largura da área ao lado da lista. `templates`: botões de modelo e os que ficam junto deles (criar, voltar à ordem).
     static func isNarrow(width: CGFloat, templates: Int, pages: Int) -> Bool {
-        // Título, modelos, rodízio com os botões fixos e páginas.
-        160 + 42 * CGFloat(templates) + 190 + (pages > 1 ? 96 : 0) > width
+        // Título, modelos abertos, rodízio (só ícone) com os botões fixos e páginas.
+        160 + 42 * CGFloat(templates) + 120 + (pages > 1 ? 96 : 0) > width
     }
 
-    /// Botões que cabem num quadro dessa largura, na ordem da tela: PTZ, som, foto, gravar, abrir.
+    /// Botões que cabem num quadro dessa largura, na ordem da tela: PTZ, foto, gravar, abrir e o som no canto,
+    /// onde ele continua quando os outros somem.
     /// 90 pt são do nome e cada botão ocupa 28. Abrir e som (quando há) entram sempre.
     static func actions(width: CGFloat, hasPTZ: Bool, hasSound: Bool) -> [TileAction] {
         let room = max(0, Int((width - 90) / 28))
@@ -51,7 +52,17 @@ enum MosaicRules {
         if hasPTZ { wanted.append(.ptz) }
         wanted += [.record, .photo]
         let kept = Set(wanted.prefix(max(room, essential)))
-        return [TileAction.ptz, .sound, .photo, .record, .open].filter(kept.contains)
+        return [TileAction.ptz, .photo, .record, .open, .sound].filter(kept.contains)
+    }
+
+    /// Faixas vazias em volta da imagem num quadro (`size`): o nome e os botões ficam sobre a imagem, não nelas.
+    static func margins(size: CGSize, video: CGSize?, part: SplitPart) -> CGSize {
+        guard let video, video.width > 0, video.height > 0, size.width > 0, size.height > 0 else { return .zero }
+        let height = part == .full ? video.height : video.height / 2
+        let scale = min(size.width / video.width, size.height / height)
+        let side = (size.width - video.width * scale) / 2
+        // Imagem estreita demais para o nome e os botões: usam o quadro todo.
+        return CGSize(width: video.width * scale < 200 ? 0 : side, height: (size.height - height * scale) / 2)
     }
 
     /// O nome do quadro aparece com o mouse nele (ou VoiceOver). Sem imagem fica sempre, para saber qual câmera é.

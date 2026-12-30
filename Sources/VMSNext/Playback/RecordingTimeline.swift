@@ -69,6 +69,7 @@ final class TimelineZoom: ObservableObject {
     /// Mostra uma janela deste tamanho com o momento no meio, sem passar das pontas do dia.
     func show(span newSpan: TimeInterval, around second: TimeInterval) {
         let clamped = min(max(newSpan, Self.minimumSpan), Self.day)
+        clickTarget = nil
         set(start: second - clamped / 2, span: clamped)
     }
 
@@ -76,9 +77,26 @@ final class TimelineZoom: ObservableObject {
     /// não quando o usuário arrastou a linha para outra hora.
     private var lastNeedle: TimeInterval?
 
+    /// Para onde um clique vai fazer a agulha saltar (pode ser o começo do trecho, fora da janela).
+    private var clickTarget: TimeInterval?
+
+    /// A agulha vai saltar para `second` por um clique: a janela não anda, para o 2º clique no mesmo lugar cair no mesmo
+    /// horário. nil esquece (outro pedido de vídeo).
+    func expectClick(at second: TimeInterval?) { clickTarget = second }
+
     /// Mantém o momento à vista (a agulha saiu da janela ampliada).
     func reveal(_ second: TimeInterval) {
         defer { lastNeedle = second }
+        if let target = clickTarget {
+            // Chegou aonde o clique mandou: daqui em diante a agulha já está fora (ou dentro) como qualquer outra.
+            if abs(second - target) < 30 {
+                clickTarget = nil
+                return
+            }
+            // O vídeo anterior ainda andando. Um salto para outro lugar é outro pedido: o aviso não vale mais.
+            if let last = lastNeedle, abs(second - last) < 30 { return }
+            clickTarget = nil
+        }
         guard isZoomed, second < start || second > end else { return }
         // A agulha estava à vista e saiu (ou deu um salto): acompanha. Já estava fora: o usuário está olhando outra hora.
         if let last = lastNeedle, last < start || last > end, abs(second - last) < 30 { return }
@@ -180,6 +198,8 @@ struct RecordingTimeline: View {
     var onRemoveMoment: (_ moment: TagMoment, _ channel: Camera?) -> Void = { _, _ in }
     var onToggleKind: (Recording.Kind) -> Void = { _ in }
     var onChooseChannel: (Camera.ID) -> Void = { _ in }
+    /// Mostra a dica do 2º clique sobre este ponto; `saved`: o arquivo está no Mac.
+    var secondClickHint: (_ recording: Recording, _ camera: Camera, _ saved: Bool, _ point: Date) -> Bool = { _, _, _, _ in false }
     /// Clique: o momento, a faixa clicada (nil na régua) e quantos segundos valem ~8 px, para acertar trechos curtos
     /// (um movimento de poucos segundos) sem precisar de mira perfeita.
     let onSelect: (Date, TimelineRow?, TimeInterval) -> Void
@@ -254,8 +274,16 @@ struct RecordingTimeline: View {
         let date = time(at: target.x, width: target.width)
         let match = Self.hovered(at: date, in: chosen?.recordings ?? rows.flatMap(\.recordings), kind: row?.kind,
                                  tolerance: zoom.span * 8 / Double(max(target.width, 1)))
+        let owner = chosen?.channel ?? camera
+        var hint: String?
+        if let match, !match.isPhoto, let owner {
+            let saved = rows.contains { ($0.channel?.id ?? camera?.id) == owner.id && $0.downloaded.contains(match.fileName) }
+            if secondClickHint(match, owner, saved, RecordingSequence.start(of: match, at: date)) {
+                hint = String(localized: "Clique de novo para ir a este ponto")
+            }
+        }
         bubble?.show(at: CGPoint(x: hover.frame.minX + Self.labelWidth + target.x, y: hover.frame.minY),
-                     time: date, recording: match, camera: chosen?.channel ?? camera)
+                     time: date, recording: match, camera: owner, hint: hint)
     }
 
     /// A gravação que um clique tocaria, se ela está mesmo sob o mouse (o clique num vão pula para a próxima).
@@ -386,7 +414,7 @@ struct RecordingTimeline: View {
                 .foregroundStyle(kind.color)
                 .frame(width: 16)
             Text(kind.label)
-                .font(.callout.weight(selected ? .semibold : .medium))
+                .font(AppFont.body.weight(selected ? .semibold : .medium))
                 .foregroundStyle(selected ? .primary : .secondary)
                 .lineLimit(1)
         }
@@ -459,6 +487,8 @@ struct RecordingTimeline: View {
                 defer { hover.panning = false; hover.dragX = nil }
                 guard !hover.panning, !onMark(value.startLocation) else { return }
                 onSelect(time(at: value.location.x, width: width), row, zoom.span * 8 / Double(max(width, 1)))
+                // Logo depois do 1º clique, com o mouse parado, a dica do 2º já aparece.
+                showPreview()
             }
     }
 

@@ -41,7 +41,7 @@ struct HomeAlerts: View {
                 HStack(spacing: Space.m) {
                     AlertThumbnail(event: event, size: CGSize(width: 80, height: 45))
                     VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(event.title).font(.headline).lineLimit(1)
+                        Text(event.title).font(AppFont.heading).lineLimit(1)
                         AlertFindings(event: event)
                         HomeAlertTime(cameraName: camera?.displayName ?? event.cameraName, date: event.date)
                     }

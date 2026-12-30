@@ -17,6 +17,26 @@ private func alert(_ date: Date, _ event: String = "VideoMotion", start: Bool = 
 }
 
 struct HomeRulesTests {
+    /// Os mesmos quadros da lista de câmeras: a dividida entra com os dois, na ordem escolhida.
+    @Test func splitCameraGetsTwoTiles() {
+        let single = Camera(name: "Sala", host: "192.0.2.1")
+        var double = Camera(name: "Dupla", host: "192.0.2.2")
+        double.split = CameraSplit(topName: "Cima", bottomName: "Baixo")
+        #expect(HomeRules.tiles([single, double]).map { $0.camera.title(for: $0.part) } == ["Sala", "Cima", "Baixo"])
+        double.split?.bottomFirst = true
+        #expect(HomeRules.tiles([double]).map(\.part) == [.bottom, .top])
+        #expect(HomeRules.tiles([]).isEmpty)
+    }
+
+    @Test func thumbnailIsNotStretched() {
+        let box = CGSize(width: 160, height: 90)
+        #expect(ThumbnailImage.size(of: CGSize(width: 1600, height: 900), part: .full, in: box) == box)
+        // Duas lentes empilhadas: cada metade é uma imagem de 16:9.
+        #expect(ThumbnailImage.size(of: CGSize(width: 1600, height: 1800), part: .top, in: box) == box)
+        #expect(ThumbnailImage.size(of: CGSize(width: 1600, height: 1800), part: .full, in: box) == CGSize(width: 80, height: 90))
+        #expect(ThumbnailImage.size(of: .zero, part: .full, in: box) == box)
+    }
+
     @Test func sideColumnWidths() {
         #expect(HomeRules.sideWidth(for: 816) == nil)
         #expect(HomeRules.sideWidth(for: 939) == nil)

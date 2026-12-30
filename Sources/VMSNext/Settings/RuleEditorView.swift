@@ -100,7 +100,7 @@ struct RuleEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(draft.rectangle ? String(localized: "Área de detecção de rosto · \(camera.displayName)")
-                                 : String(localized: "Área ou linha de aviso · \(camera.displayName)")).font(.headline)
+                                 : String(localized: "Área ou linha de aviso · \(camera.displayName)")).font(AppFont.heading)
 
             canvas
                 .frame(maxWidth: .infinity)

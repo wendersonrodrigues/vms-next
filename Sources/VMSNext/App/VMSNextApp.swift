@@ -9,6 +9,7 @@ struct VMSNextApp: App {
     @ObservedObject private var background = BackgroundSettings.shared
 
     init() {
+        ThinScroller.install()
         let store = CameraStore()
         _store = StateObject(wrappedValue: store)
         // Com "Lembrar senha", os alertas começam já ao abrir o app, mesmo sem janela.
@@ -70,6 +71,7 @@ struct VMSNextApp: App {
 
         Window("Ajuda do VMS Next", id: "help") {
             HelpView()
+                .font(AppFont.body)
         }
         .windowResizability(.contentSize)
 
@@ -98,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             PlaybackCache.shared.clearOnLaunch()
+            RecordingDownload.clearOnLaunch()
             AppearanceSettings.shared.apply()
         }
     }

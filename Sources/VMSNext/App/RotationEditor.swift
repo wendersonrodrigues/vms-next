@@ -18,12 +18,13 @@ struct RotationEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Rodízio de telas").font(.title2.weight(.semibold))
+            Text("Rodízio de telas").font(AppFont.title)
             Text("O mosaico passa sozinho por estas telas, uma de cada vez. Em cada tela vale a posição das câmeras que você arrumou naquele modelo.")
-                .font(.callout)
+                .font(AppFont.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Stepper("Tempo em cada tela: \(rotation.dwell) segundos", value: $rotation.dwell, in: 5 ... 600, step: 5)
+            // Vale na hora: só grava ao sair da caixa.
+            NumberBox(String(localized: "Tempo em cada tela"), value: $rotation.dwell, in: 5 ... 600, unit: "s", whenDone: true)
             List {
                 ForEach(Array(rotation.steps.enumerated()), id: \.element.id) { index, step in
                     HStack {
@@ -54,7 +55,10 @@ struct RotationEditor: View {
             }
             HStack {
                 Spacer()
-                Button("Fechar") { dismiss() }
+                Button("Fechar") {
+                    NumberEntry.commit()
+                    dismiss()
+                }
                     .keyboardShortcut(.defaultAction)
             }
         }

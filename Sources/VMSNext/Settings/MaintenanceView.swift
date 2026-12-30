@@ -251,6 +251,13 @@ struct MaintenanceView: View {
 
     private var deviceWord: String { isRecorder ? String(localized: "o NVR") : String(localized: "a câmera") }
 
+    private func flagBinding(_ key: String) -> Binding<Bool> {
+        Binding(get: { model.upgradeFlags.first { $0.id == key }?.isOn ?? false },
+                set: { isOn in
+                    if let index = model.upgradeFlags.firstIndex(where: { $0.id == key }) { model.upgradeFlags[index].isOn = isOn }
+                })
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if model.loading {
@@ -279,25 +286,22 @@ struct MaintenanceView: View {
 
                     if model.hasAutoMaintain {
                         Section {
-                            Picker(selection: $model.rebootDay) {
-                                ForEach(model.dayOptions, id: \.value) { Text($0.label).tag($0.value) }
-                            } label: {
-                                FieldLabel(String(localized: "Reiniciar automaticamente"), original: "Auto reboot",
-                                           detail: String(localized: "Um reinício programado evita travamentos depois de muitos dias ligado."))
-                            }
-                            Picker(selection: $model.rebootHour) {
-                                ForEach(0 ..< 24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-                            } label: {
-                                FieldLabel(String(localized: "Horário"), detail: String(localized: "Escolha um horário de pouco movimento, como de madrugada."))
-                            }
-                            .disabled(model.rebootDay == "Never")
-                            if model.hasAutoDelete {
-                                Stepper(value: $model.deleteDays, in: 0 ... 365) {
-                                    FieldLabel(model.deleteDays == 0 ? String(localized: "Apagar gravações antigas: nunca")
-                                                                     : String(localized: "Apagar gravações com mais de \(model.deleteDays) dias"),
-                                               original: "Auto delete",
-                                               detail: String(localized: "Apaga sozinho as gravações mais velhas que esse número de dias. 0 = nunca (o disco cheio já sobrescreve as mais antigas)."), pinned: true)
+                            FieldPair {
+                                CompactPicker(String(localized: "Reiniciar automaticamente"), selection: $model.rebootDay,
+                                              detail: String(localized: "Um reinício programado evita travamentos depois de muitos dias ligado.")) {
+                                    ForEach(model.dayOptions, id: \.value) { Text($0.label).tag($0.value) }
                                 }
+                            } second: {
+                                CompactPicker(String(localized: "Horário"), selection: $model.rebootHour,
+                                              detail: String(localized: "Escolha um horário de pouco movimento, como de madrugada.")) {
+                                    ForEach(0 ..< 24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                                }
+                                .disabled(model.rebootDay == "Never")
+                            }
+                            if model.hasAutoDelete {
+                                NumberBox(String(localized: "Apagar gravações antigas"), value: $model.deleteDays, in: 0 ... 365,
+                                          unit: String(localized: "dias"),
+                                          detail: String(localized: "Apaga sozinho as gravações mais velhas que esse número de dias. 0 = nunca (o disco cheio já sobrescreve as mais antigas)."), pinned: true)
                             }
                         } header: {
                             Text("Manutenção automática")
@@ -306,9 +310,9 @@ struct MaintenanceView: View {
 
                     if !model.upgradeFlags.isEmpty {
                         Section("Atualização on-line") {
-                            ForEach($model.upgradeFlags) { $flag in
-                                Toggle(isOn: $flag.isOn) {
-                                    FieldLabel(flag.title, original: flag.original, detail: flag.detail)
+                            FieldPairs(model.upgradeFlags.map(\.id)) { key in
+                                if let flag = model.upgradeFlags.first(where: { $0.id == key }) {
+                                    CompactToggle(flag.title, isOn: flagBinding(key), detail: flag.detail)
                                 }
                             }
                         }
@@ -329,10 +333,8 @@ struct MaintenanceView: View {
                             if model.backupBusy { ProgressView().controlSize(.small) }
                         }
                         .disabled(model.backupBusy)
-                        Toggle(isOn: $model.includeNetwork) {
-                            FieldLabel(String(localized: "Incluir a rede ao importar"),
-                                       detail: String(localized: "Restaura também IP, DNS e DHCP. Deixe desligado ao copiar para outro equipamento, para não repetir o IP."), pinned: true)
-                        }
+                        CompactToggle(String(localized: "Incluir a rede ao importar"), isOn: $model.includeNetwork,
+                                      detail: String(localized: "Restaura também IP, DNS e DHCP. Deixe desligado ao copiar para outro equipamento, para não repetir o IP."), pinned: true)
                     } header: {
                         SectionTitle("Cópia das configurações", original: "Importar e exportar configuração",
                                      info: String(localized: "Salva imagem, gravação, alarmes, sistema e rede de todos os canais num arquivo .json. Use antes de restaurar o padrão ou de trocar o equipamento."))
@@ -344,7 +346,7 @@ struct MaintenanceView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()

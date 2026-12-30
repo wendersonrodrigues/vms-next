@@ -46,7 +46,7 @@ struct HelpView: View {
                     String(localized: "Equipamentos, no pé da lista, mostra quantos estão conectados e abre Dispositivos."),
                 ])
                 section(String(localized: "Ao vivo"), [
-                    String(localized: "No alto da janela ficam os modelos de tela, as páginas e o rodízio. Num modelo, arraste câmeras da lista para os quadros. Em janela estreita, os modelos viram um menu."),
+                    String(localized: "No alto da janela ficam os modelos de tela, as páginas e o rodízio. Aparece só o modelo escolhido; passe o mouse nele para ver os outros. Num modelo, arraste câmeras da lista para os quadros. Em janela estreita, os modelos viram um menu."),
                     String(localized: "Passe o mouse num quadro para ver o nome da câmera e os botões: PTZ, som, foto, gravar no Mac e abrir em tela única. Num quadro pequeno, os que não cabem continuam no botão direito."),
                     String(localized: "Duplo clique num quadro abre a câmera em tela única. Embaixo dela ficam som, HD/SD, falar (o microfone do Mac sai no alto-falante da câmera), gravar no Mac, foto, PTZ, gravações e configurações."),
                     String(localized: "Zoom digital: roda do mouse em cima do quadro (amplia onde o mouse está), pinça no trackpad ou os botões da lateral; arraste para mover."),
@@ -64,14 +64,14 @@ struct HelpView: View {
                     String(localized: "Também dá para trocar pelo tamanho: estreite a janela do app até aparecer o aviso e solte para entrar no modo coluna; alargue a coluna para voltar ao app completo."),
                 ])
                 section(String(localized: "Gravações"), [
-                    String(localized: "Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Clique num ponto para assistir dali."),
+                    String(localized: "Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Num trecho que já está no Mac, o clique toca daquele ponto. No que ainda está no equipamento, o primeiro clique toca do início e o segundo vai ao ponto."),
                     String(localized: "Com a linha do tempo ampliada, arraste para os lados, use ‹ › ao lado do zoom ou a barra embaixo dela para andar pelo dia."),
                     String(localized: "Anterior e próximo seguem o tipo que está tocando. Para andar por outro tipo, clique no nome da faixa (por exemplo, Movimento)."),
                     String(localized: "Digite um horário no campo do relógio e tecle Enter para ir direto a ele. Sem gravação naquele horário, toca o próximo trecho e avisa."),
                     String(localized: "A data abre o calendário, que marca os dias com gravação e os dias com vídeo baixado."),
                     String(localized: "Quando um trecho acaba, o próximo toca sozinho. Se houver um intervalo sem gravação, o botão Continuar leva ao trecho seguinte ou ao dia seguinte."),
                     String(localized: "Arquivos abre a lista do dia ao lado do vídeo. Em Expandir, ela vira uma tabela: escolha vários com ⌘ ou ⇧ e clique em Baixar."),
-                    String(localized: "Os downloads esperam numa fila, um por vez em cada equipamento. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado."),
+                    String(localized: "Os downloads esperam numa fila, um por vez em cada equipamento; os canais de um NVR dividem a mesma vez. Se a conexão cai, o app tenta de novo sozinho e continua de onde parou. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado."),
                     String(localized: "Uma tag colocada com o vídeo aberto marca também aquele segundo. Clique na marca na linha do tempo para tocar dali; o botão direito tira a marca."),
                     String(localized: "O que você assiste fica guardado até a próxima abertura do app, e rever não busca de novo no equipamento. O limite fica em Preferências, Arquivos."),
                     String(localized: "Câmera dividida: a câmera inteira mostra a imagem original. No alto à direita do vídeo dá para pôr as lentes lado a lado, empilhadas ou uma no canto (clique nela para trocar). Para ver uma só, escolha a lente na lista."),
@@ -93,6 +93,7 @@ struct HelpView: View {
                 section(String(localized: "Configurações e preferências"), [
                     String(localized: "Configurações: passe o mouse no nome da câmera ou do NVR, na lista, e clique no botão ao lado do ⋯ (ou ⌘6). Os ajustes vêm organizados por assunto. Só aparecem as opções que o equipamento tem."),
                     String(localized: "Buscar ajuste, no alto das categorias, acha uma opção pelo nome ou pela explicação. Return abre o primeiro resultado e nunca salva a tela aberta."),
+                    String(localized: "Números se digitam na caixa, que já mostra a unidade. O ⓘ diz a faixa aceita; um número fora dela vira o limite mais próximo. Return confirma."),
                     String(localized: "Salvar, embaixo à direita, fica aceso só com mudança. No NVR, com “Todos” escolhido, fica sempre aceso, porque copia o ajuste para todos os canais. Recarregar (⌘R) lê o equipamento de novo."),
                     String(localized: "Se você troca de tela com mudança não salva, a mudança fica guardada: embaixo aparece “as mudanças não foram salvas”, com Salvar agora e ×, por 1 minuto. Se o ajuste pede confirmação, Salvar agora também pede. Valor inválido: o aviso diz qual é e não oferece salvar."),
                     String(localized: "Em Imagem e visão noturna, a foto da câmera fica no alto e mostra cores e espelhamento na hora, antes de salvar. Sem foto, aparece o desenho de sempre."),
@@ -113,7 +114,7 @@ struct HelpView: View {
 
     private func section(_ title: String, _ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline)
+            Text(title).font(AppFont.heading)
             ForEach(lines, id: \.self) { line in
                 Label(line, systemImage: "circle.fill")
                     .labelStyle(BulletLabel())

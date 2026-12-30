@@ -2,15 +2,6 @@ import CoreMedia
 import Foundation
 import os
 
-/// Uma busca que sabe dizer quando o equipamento respondeu ao Stop (nos testes, uma falsa).
-@MainActor
-protocol CoverFetching: RecordingFetching {
-    /// Como `stop()`, e volta quando o equipamento responde ao Stop, ou em 2 s.
-    func stopAndWait() async
-}
-
-extension RecordingFetch: CoverFetching {}
-
 struct CoverGrab {
     /// `image`: JPEG de até 320 px.
     enum Outcome: Equatable { case image(Data), failed(String), timeout, cancelled }
@@ -47,7 +38,7 @@ final class CoverLine {
 /// Abre um vídeo, espera o primeiro quadro-chave e fecha. Um `grab` por vez.
 @MainActor
 final class CoverGrabber {
-    typealias MakeFetch = @MainActor (Recording, Camera, @escaping @MainActor (Data) -> Void) -> any CoverFetching
+    typealias MakeFetch = @MainActor (Recording, Camera, @escaping @MainActor (Data) -> Void) -> any RecordingFetching
 
     private let timeout: TimeInterval
     private let makeFetch: MakeFetch
@@ -116,7 +107,7 @@ final class CoverGrabber {
 
         private let parser = XMMediaParser()
         private let decode: @Sendable (CMSampleBuffer) async -> Data?
-        private var fetch: (any CoverFetching)?
+        private var fetch: (any RecordingFetching)?
         private var outcome: CoverGrab.Outcome?
         private var waiter: CheckedContinuation<CoverGrab.Outcome, Never>?
         private var decoding = false
@@ -135,9 +126,9 @@ final class CoverGrabber {
             }
         }
 
-        func attach(_ fetch: any CoverFetching) {
+        func attach(_ fetch: any RecordingFetching) {
             self.fetch = fetch
-            fetch.onEnd = { [weak self] error in self?.streamEnded(error) }
+            fetch.onEnd = { [weak self] error in self?.streamEnded(error.map(RecordingFetch.text)) }
         }
 
         func receive(_ data: Data) {

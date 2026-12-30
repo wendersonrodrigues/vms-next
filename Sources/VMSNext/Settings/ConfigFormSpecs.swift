@@ -228,15 +228,14 @@ enum ConfigFormSpecs {
                     detail: String(localized: "No automático a câmera escolhe o tempo do obturador entre o mínimo e o máximo abaixo; os outros fixam o obturador."),
                     dynamicOptions: exposureLevels),
                     // O VMS antigo só aceita de 0,1 a 80 ms e só grava os tempos no modo automático.
-                    ConfigField(source: 0, path: ["ExposureParam", "LeastTime"], kind: .number(100 ... 80000, unit: "µs"),
-                                title: String(localized: "Tempo mínimo do obturador"), original: "Horário",
-                                detail: String(localized: "Em microssegundos (1000 µs = 1 ms), de 100 a 80000."),
-                                enabledWhen: ConfigCondition(source: 0, path: ["ExposureParam", "Level"], values: ["0"])),
-                    ConfigField(source: 0, path: ["ExposureParam", "MostTime"], kind: .number(100 ... 80000, unit: "µs"),
-                                title: String(localized: "Tempo máximo do obturador"), original: "Horário",
-                                detail: String(localized: "Tempos maiores clareiam a noite, mas borram quem se move."),
-                                enabledWhen: ConfigCondition(source: 0, path: ["ExposureParam", "Level"], values: ["0"])),
-                    ConfigField(source: 0, path: ["ElecLevel"], kind: .slider(0 ... 100),
+                    ConfigField(source: 0, path: ["ExposureParam", "LeastTime"],
+                                kind: .shutterRange(100 ... 80000, most: ["ExposureParam", "MostTime"]),
+                                title: String(localized: "Tempo do obturador"), original: "Horário",
+                                detail: shutterDetail,
+                                enabledWhen: ConfigCondition(source: 0, path: ["ExposureParam", "Level"], values: ["0"]),
+                                searchNames: [String(localized: "Tempo mínimo do obturador"),
+                                              String(localized: "Tempo máximo do obturador")]),
+                    ConfigField(source: 0, path: ["ElecLevel"], kind: .number(0 ... 100, unit: nil),
                                 title: String(localized: "Brilho de referência"), original: "Referência AE",
                                 detail: String(localized: "Quão clara a câmera tenta deixar a imagem. Padrão 50.")),
                     ConfigField(source: 0, path: ["AeSensitivity"], kind: .slider(1 ... 10),
@@ -255,12 +254,12 @@ enum ConfigFormSpecs {
                     ConfigField(source: 0, path: ["GainParam", "AutoGain"], kind: .toggle,
                                 title: String(localized: "Ganho automático"), original: "AGC",
                                 detail: String(localized: "Amplifica a imagem no escuro; aumenta o chiado (ruído).")),
-                    ConfigField(source: 0, path: ["GainParam", "Gain"], kind: .slider(0 ... 100),
+                    ConfigField(source: 0, path: ["GainParam", "Gain"], kind: .number(0 ... 100, unit: nil),
                                 title: String(localized: "Limite do ganho"), original: "Superior"),
                     ConfigField(source: 1, path: ["BroadTrends", "AutoGain"], kind: .toggle,
                                 title: String(localized: "Faixa dinâmica ampliada"), original: "Faixa dinâmica / WDR",
                                 detail: String(localized: "Mostra detalhes em áreas muito claras e muito escuras ao mesmo tempo, como portões contra o sol.")),
-                    ConfigField(source: 1, path: ["BroadTrends", "Gain"], kind: .slider(0 ... 100),
+                    ConfigField(source: 1, path: ["BroadTrends", "Gain"], kind: .number(0 ... 100, unit: nil),
                                 title: String(localized: "Intensidade da faixa dinâmica"), original: "Superior",
                                 enabledWhen: ConfigCondition(source: 1, path: ["BroadTrends", "AutoGain"], values: ["1"])),
                 ]),
@@ -286,10 +285,10 @@ enum ConfigFormSpecs {
                     ConfigField(source: 2, path: ["Enable"], kind: .toggle,
                                 title: String(localized: "Nevoeiro nublado"), original: "Clear Fog",
                                 detail: String(localized: "Clareia a imagem em dias de neblina, chuva fina ou fumaça.")),
-                    ConfigField(source: 2, path: ["level"], kind: .slider(0 ... 100),
+                    ConfigField(source: 2, path: ["level"], kind: .number(0 ... 100, unit: nil),
                                 title: String(localized: "Intensidade do nevoeiro"), original: "Level",
                                 enabledWhen: ConfigCondition(source: 2, path: ["enable"], values: ["1"])),
-                    ConfigField(source: 2, path: ["Level"], kind: .slider(0 ... 100),
+                    ConfigField(source: 2, path: ["Level"], kind: .number(0 ... 100, unit: nil),
                                 title: String(localized: "Intensidade do nevoeiro"), original: "Level",
                                 enabledWhen: ConfigCondition(source: 2, path: ["Enable"], values: ["1"])),
                     ConfigField(source: 1, path: ["PreventOverExpo"], kind: .toggle,
@@ -329,8 +328,16 @@ enum ConfigFormSpecs {
                 let wdr = model.value(source: 1, path: ["BroadTrends", "AutoGain"]).map(ConfigFormModel.boolValue)
                 let noise = Double(ConfigValue.int(model.value(source: 0, path: ["Day_nfLevel"])) ?? 3)
                 return SettingPreview(brightness: reference + (gainOn ? 8 : 0), contrast: 50 - noise * 3,
-                                      backlight: wdr, caption: String(localized: "Exemplo ilustrativo: brilho, ganho e faixa dinâmica"))
-            })
+                                      backlight: wdr, caption: String(localized: "Exemplo ilustrativo: brilho, ganho e faixa dinâmica"),
+                                      maxWidth: 264)
+            },
+            besidePreview: [["ExposureParam", "Level"], ["EsShutter"], ["ApertureMode"]])
+    }
+
+    private static var shutterDetail: String {
+        let codec = NumberCodec.milliseconds()
+        let start = UnitText.intro(unit: "ms", from: codec.bound(100), to: codec.bound(80000))
+        return String(localized: "\(start): do tempo mais curto ao mais longo. Tempos maiores clareiam a noite, mas borram quem se move.")
     }
 
     // MARK: - PTZ por cabo ("Config. de PTZ")

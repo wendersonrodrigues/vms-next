@@ -182,3 +182,27 @@ struct PreviewEffectTests {
         #expect(params.editedImage == settings(brightness: 70, mirror: true))
     }
 }
+
+@MainActor struct ImagePreviewTests {
+    /// Larguras do conteúdo da tela; a linha do formulário é `formMargins` mais estreita.
+    @Test(arguments: [(900.0, true), (640, true), (514, false), (480, false)])
+    func photoFitsBesideOrAbove(content: Double, beside: Bool) {
+        let place = PhotoLayout.photo(in: CGFloat(content) - CompactLayout.formMargins)
+        #expect(place.beside == beside)
+        if beside {
+            #expect(place.width == 300)
+        } else {
+            #expect(place.width <= 300)
+        }
+    }
+
+    /// Linhas do formulário. 682 é a da tela de 900 pt (o formulário agrupado limita a largura); 580, a de 640.
+    @Test(arguments: [(682.0, true), (580, false), (454, true), (420, true)])
+    func colorsSitInPairs(row: Double, two: Bool) {
+        #expect((PhotoLayout.rest(in: CGFloat(row)) >= PhotoLayout.colorPair) == two)
+    }
+
+    @Test func narrowRowShrinksThePhoto() {
+        #expect(PhotoLayout.photo(in: 240) == PhotoLayout.Place(width: 240, beside: false))
+    }
+}

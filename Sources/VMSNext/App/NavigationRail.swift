@@ -46,7 +46,7 @@ struct NavigationRail: View {
     let unread: Int
 
     var body: some View {
-        VStack(spacing: Space.xxs) {
+        VStack(spacing: Space.s) {
             item(.home)
             item(.live)
             item(.recordings)

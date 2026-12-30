@@ -159,7 +159,7 @@ struct SettingsPane: View {
     private func page(_ target: SettingsTarget, _ category: SettingsCategory) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.xs) {
-                Text(category.title).font(.title2.weight(.semibold))
+                Text(category.title).font(AppFont.title)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityHint(category.subtitle)
                 InfoTip(text: category.subtitle)
@@ -167,6 +167,8 @@ struct SettingsPane: View {
             .padding(.horizontal, Space.l)
             .padding(.top, Space.l)
             .padding(.bottom, Space.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .pageColumn()
             SettingsContent(target: target, category: category)
                 .id("\(target.camera.id)-\(target.scope)-\(category)")
                 .environment(\.settingsCategory, category)
@@ -174,7 +176,6 @@ struct SettingsPane: View {
                 .environment(\.settingsSearching, state.searching && showsCategories)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: SettingsLayout.content)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

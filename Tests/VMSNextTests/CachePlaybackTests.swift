@@ -9,8 +9,9 @@ private final class FakeFetch: RecordingFetching {
     let target: PlaybackSession.FetchTarget
     let number: Int
     var onProgress: (() -> Void)?
-    var onEnd: ((String?) -> Void)?
+    var onEnd: ((Error?) -> Void)?
     var onResumeFailed: (() -> Void)?
+    let bytesReceived = 0
     private(set) var starts: [(from: Date, resuming: Bool)] = []
     private(set) var stops = 0
     private let log: (String) -> Void
@@ -30,6 +31,7 @@ private final class FakeFetch: RecordingFetching {
 
     func pause() {}
     func resume() {}
+    func stopAndWait() async { stop() }
 
     func stop() {
         stops += 1
@@ -52,7 +54,9 @@ private final class FakeFetch: RecordingFetching {
         onProgress?()
     }
 
-    func end(_ error: String?) {
+    func end(_ text: String?) { end(with: text.map { FetchFailure($0) }) }
+
+    func end(with error: Error?) {
         segment?.finish(error == nil ? .ended : .stopped, recordingEnd: FakeStream.time(60))
         onEnd?(error)
     }
@@ -155,6 +159,30 @@ private final class Outcome {
 
 @MainActor
 struct CachePlaybackTests {
+    /// A fila de downloads segue `onDevice`: nenhum fim do vídeo pode deixar o equipamento marcado como em uso.
+    @Test func playerTellsWhichDeviceItUses() async throws {
+        let bench = Bench()
+        let player = RecordingPlayer(surface: bench.surface, session: bench.session)
+        var told: [String?] = []
+        player.onDevice = { if told.last != .some($0) { told.append($0) } }
+        let key = DeviceTurns.key(bench.camera)
+        for ending in 0 ..< 3 {
+            await bench.session.play(recording(0, 60), camera: bench.camera)
+            try await wait { told.last == .some(key) }
+            let last = bench.fetches[bench.fetches.count - 1]
+            switch ending {
+            case 0: last.end("falhou")
+            case 1: player.stop()
+            // Chegou inteiro: o vídeo continua tocando, e o equipamento está livre.
+            default:
+                last.deliver(FakeStream.gops(0, 60))
+                last.end(nil)
+            }
+            try await wait { told.last == .some(nil) }
+        }
+        player.stop()
+    }
+
     @Test func readsWhileReceiving() {
         let bench = Bench()
         let segment = bench.cache.begin(bench.key)!
@@ -275,6 +303,33 @@ struct CachePlaybackTests {
         #expect(bench.session.status == .playing)
         try await wait { bench.session.status != .playing }
         #expect(bench.session.status == .failed("sem resposta"))
+    }
+
+    /// Os textos da tela não mudaram com o erro no lugar do texto.
+    @Test func endTextsAreTheSame() async {
+        let bench = Bench()
+        await bench.session.play(recording(0, 60), camera: bench.camera)
+        bench.fetches[0].end(with: DVRIPError.closed)
+        #expect(bench.session.status == .failed("A conexão caiu antes do fim do vídeo."))
+        // A sessão que fecha antes do vídeo tem outro texto, e o download pode tentar de novo.
+        let session = RecordingFetch.requestFailure(DVRIPError.closed)
+        #expect(RecordingFetch.text(session) == "A câmera encerrou a sessão")
+        #expect(DownloadFailure(session) == .connection("A câmera encerrou a sessão"))
+        #expect(DownloadFailure(RecordingFetch.requestFailure(DVRIPError.authFailed)) == .password)
+    }
+
+    @Test func cutStreamEndsAsClosed() {
+        let bench = Bench()
+        let segment = bench.cache.begin(bench.key)!
+        let fetch = RecordingFetch(recording: recording(0, 60), camera: bench.camera, segment: segment)
+        var ends: [Error?] = []
+        fetch.onEnd = { ends.append($0) }
+        fetch.receive(FakeStream.noise + FakeStream.gops(0, 1))
+        fetch.streamDidEnd(clean: false, failure: nil)
+        #expect(ends.count == 1)
+        #expect(ends.first.flatMap { $0 }.map { DownloadFailure($0) } == .cut)
+        // Conta também o que foi jogado fora antes do primeiro quadro-chave.
+        #expect(fetch.bytesReceived == (FakeStream.noise + FakeStream.gops(0, 1)).count)
     }
 
     @Test func errorWithNothingFailsAtOnce() async {
@@ -400,7 +455,7 @@ struct CachePlaybackTests {
         #expect(segment.claim())
         let fetch = RecordingFetch(recording: recording(0, end), camera: bench.camera, segment: segment)
         let outcome = Outcome()
-        fetch.onEnd = { outcome.ends.append($0) }
+        fetch.onEnd = { outcome.ends.append($0?.localizedDescription) }
         fetch.onResumeFailed = { outcome.failedResumes += 1 }
         fetch.gate.setResuming(true)
         return (fetch, segment, outcome)
@@ -421,7 +476,7 @@ struct CachePlaybackTests {
         let bench = Bench()
         let (fetch, segment, outcome) = resumingFetch(bench, end: 10)
         fetch.receive(FakeStream.gops(1, 2))
-        fetch.streamDidEnd(clean: false, failure: "caiu")
+        fetch.streamDidEnd(clean: false, failure: FetchFailure("caiu"))
         #expect(outcome.failedResumes == 1)
         #expect(outcome.ends.isEmpty)
         #expect(segment.claim())
@@ -432,7 +487,7 @@ struct CachePlaybackTests {
         let bench = Bench()
         let (fetch, _, outcome) = resumingFetch(bench, end: 10)
         fetch.receive(FakeStream.delta())
-        fetch.streamDidEnd(clean: false, failure: "caiu")
+        fetch.streamDidEnd(clean: false, failure: FetchFailure("caiu"))
         #expect(outcome.failedResumes == 0)
         #expect(outcome.ends == ["caiu"])
     }
@@ -652,11 +707,14 @@ struct CachePlaybackTests {
     }
 
     @Test func arrivingDataDoesNotRestart() async throws {
-        let bench = stallBench()
+        // Limite folgado: na suíte completa os testes de desenho seguram a thread principal por mais de 0,2 s.
+        // O total (3 s) passa do limite, então só não recomeça se cada quadro zerar a contagem.
+        let bench = Bench()
+        bench.stallAfter = 2
         await bench.session.play(recording(0, 60), camera: bench.camera)
         for _ in 0 ..< 12 {
             bench.fetches[0].deliver(FakeStream.delta())
-            try await Task.sleep(for: .milliseconds(50))
+            try await Task.sleep(for: .milliseconds(250))
         }
         #expect(bench.fetches.count == 1)
         bench.session.stop()

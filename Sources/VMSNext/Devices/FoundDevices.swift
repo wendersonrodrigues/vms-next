@@ -10,7 +10,7 @@ struct FoundDevices: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
-                Text("Encontrados na rede").font(.headline).accessibilityAddTraits(.isHeader)
+                Text("Encontrados na rede").font(AppFont.heading).accessibilityAddTraits(.isHeader)
                 if model.searching { ProgressView().controlSize(.small) }
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -34,7 +34,7 @@ struct FoundDevices: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .themedCard()
             Text("Procura câmeras e NVRs Xiongmai e câmeras de outras marcas que falam ONVIF, na mesma rede do Mac. Ao adicionar, digite o usuário e a senha do equipamento.")
-                .font(.callout)
+                .font(AppFont.body)
                 .foregroundStyle(.secondary)
         }
     }
@@ -76,7 +76,7 @@ struct FoundDevices: View {
             if addedHosts.contains(ip) {
                 Label("Já adicionado", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(Theme.success)
-                    .font(.callout)
+                    .font(AppFont.body)
             } else {
                 Button("Adicionar…", action: add)
                     .accessibilityLabel(String(localized: "Adicionar \(name)"))

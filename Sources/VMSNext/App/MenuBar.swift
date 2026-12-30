@@ -158,11 +158,11 @@ struct MenuBarPanel: View {
 
             if !vault.isUnlocked {
                 Text("Entre no VMS Next para receber os alertas.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(AppFont.body).foregroundStyle(.secondary)
                 Button("Entrar…") { showMainWindow(openWindow) }
             } else if rows.isEmpty {
                 Text("Nenhum alerta nesta sessão.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(AppFont.body).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, Space.s)
             } else {
@@ -186,7 +186,7 @@ struct MenuBarPanel: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 1) {
-                Text("VMS Next").font(.headline)
+                Text("VMS Next").font(AppFont.heading)
                 Text(statusText).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

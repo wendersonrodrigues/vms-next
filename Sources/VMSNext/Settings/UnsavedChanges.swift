@@ -293,7 +293,7 @@ struct UnsavedNotice: ViewModifier {
                 HStack(spacing: Space.s) {
                     icon
                     Text(unsaved.message ?? "")
-                        .font(.callout)
+                        .font(AppFont.body)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)

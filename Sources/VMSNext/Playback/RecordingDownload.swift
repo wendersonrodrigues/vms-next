@@ -1,22 +1,56 @@
 import AVFoundation
 import Foundation
 
-/// Baixa um arquivo de gravação e salva em MP4 sem recomprimir: os quadros H.264/H.265 do formato
-/// da Xiongmai são reempacotados com AVAssetWriter (passthrough), com o tempo de cada quadro tirado do áudio; o áudio G.711,
-/// se houver, vira AAC. Usa uma sessão DVRIP própria, para não interferir na reprodução em andamento.
-/// O MP4 é escrito numa pasta temporária e só vai para a pasta de downloads depois de pronto.
+/// Baixa um arquivo de gravação e salva em MP4 sem recomprimir. O que chega do equipamento vai para um trecho em disco,
+/// só deste download: se a conexão cair, o próximo pedido continua de onde parou. Com o vídeo inteiro, os quadros
+/// H.264/H.265 são reempacotados (`CacheExport`), e o MP4 só vai para a pasta de downloads depois de pronto.
 @MainActor
 final class RecordingDownload: ObservableObject, Identifiable {
     enum State: Equatable {
         case waiting
         case running
+        /// Caiu, e a fila vai tentar de novo daqui a pouco.
+        case retrying(attempt: Int)
         case finished
-        case failed(String)
+        case failed(DownloadFailure)
         case cancelled
 
-        /// Ainda na fila ou baixando.
-        var isPending: Bool { self == .waiting || self == .running }
+        /// Ainda na fila, baixando ou esperando para tentar de novo.
+        var isPending: Bool {
+            switch self {
+            case .waiting, .running, .retrying: return true
+            case .finished, .failed, .cancelled: return false
+            }
+        }
     }
+
+    typealias MakeFetch = @MainActor (Recording, Camera, CachedSegment) -> any RecordingFetching
+
+    /// O que o download usa do resto do app (nos testes, tudo falso).
+    struct Services {
+        /// O vídeo já assistido inteiro.
+        var watched: @MainActor (Recording, Camera) -> CachedSegment? = {
+            PlaybackCache.shared.complete(PlaybackCache.key($0, $1), recording: $0)
+        }
+        /// Pasta de downloads.
+        var destination: @MainActor () -> URL = { AppPreferences.shared.downloadFolder }
+        var mark: @MainActor (Recording, Camera, URL, RecordingTimeMap) -> Void = {
+            DownloadedRecordings.shared.mark($0, camera: $1, url: $2, times: $3)
+        }
+        var log: @MainActor (String, Camera) -> Void = { AppLog.shared.add(.file, $0, device: $1.displayName) }
+        // O tempo ligado do Mac não conta o repouso nem muda quando o relógio é acertado.
+        var now: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        /// De quanto em quanto tempo olhar se o equipamento parou de enviar.
+        var checkEvery: Duration = .seconds(1)
+    }
+
+    /// O que chegou de cada download, até virar MP4.
+    nonisolated static let temporaryFolder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("VMSNext-downloads", isDirectory: true)
+
+    /// Parte do progresso que é receber; o resto é montar o MP4.
+    private static let receiving = 0.97
+    private static let reportEvery: TimeInterval = 0.25
 
     let id = UUID()
     let recording: Recording
@@ -25,31 +59,73 @@ final class RecordingDownload: ObservableObject, Identifiable {
     let device: String
     /// Nome do arquivo, sem extensão.
     let title: String
-    /// Chamado uma vez, em qualquer fim.
+    /// Chamado cada vez que o download para (pronto, falha ou cancelado), só depois que a conexão fechou.
+    /// `hold()` não chama: quem segura já espera por ele.
     var onEnd: (() -> Void)?
+    /// A conexão com o equipamento acabou de fechar, antes do `onEnd`; o MP4 ainda pode estar por montar.
+    var onRelease: (() -> Void)?
+    /// Chegou vídeo que ainda não tinha vindo: uma vez por `start()`.
+    var onAdvance: (() -> Void)?
 
     /// Só existe no fim, com o arquivo pronto.
     @Published private(set) var url: URL?
     @Published private(set) var state = State.waiting
     @Published private(set) var progress: Double = 0
+    /// Bytes por segundo vindos da rede; nil parado.
+    @Published private(set) var speed: Double?
 
-    private var client: DVRIPClient?
-    private var media: DVRIPMediaConnection?
-    private var writer: MP4FrameWriter?
-    /// MP4 montado do cache, sem conexão.
-    private var export: CacheExport?
+    /// A conexão está aberta ou ainda fechando, mesmo depois de cancelado.
+    var usesDevice: Bool { fetch != nil || closing != nil }
+    /// Quanto falta receber, pelo tamanho que o equipamento informou.
+    var remainingBytes: Int { max(recording.sizeKB * 1024 - (segment?.size ?? 0), 0) }
+    /// Falso com o vídeo já inteiro no Mac: falta só o MP4.
+    var needsDevice: Bool { segment?.state != .ended && services.watched(recording, camera) == nil }
+
+    private let folder: URL
+    private let makeFetch: MakeFetch
+    private let services: Services
     private let temporary: URL
+    /// O que já chegou; fica guardado quando o download para.
+    private var segment: CachedSegment?
+    /// Só existe com o pedido ativo: o que vier de uma busca anterior é ignorado.
+    private var fetch: (any RecordingFetching)?
+    private var closing: Task<Void, Never>?
+    private var next = Next.wait
+    private var export: CacheExport?
     /// Arquivo já na pasta de downloads, ainda com nome oculto (em outro disco a cópia demora).
     private var staging: URL?
 
-    init(recording: Recording, camera: Camera) {
+    /// O trecho não emendou e já recomeçou do início uma vez.
+    private var startedOver = false
+    /// O maior tamanho que o trecho já teve: o que se repete não é avanço.
+    private var farthest = 0
+    private var advanced = false
+    private var logged = false
+    /// Quando chegou o último dado, ou quando o pedido saiu.
+    private var lastData: TimeInterval = 0
+    private var meter = DownloadSpeed()
+    private var measured = 0
+    private var reported = -TimeInterval.infinity
+
+    /// O que vem depois que a conexão fechar.
+    private enum Next { case wait, startOver, export, fail(DownloadFailure) }
+
+    init(recording: Recording, camera: Camera, folder: URL, makeFetch: @escaping MakeFetch, services: Services = Services()) {
         self.recording = recording
         self.camera = camera
-        device = "\(camera.host):\(camera.dvripPort)"
+        self.folder = folder
+        self.makeFetch = makeFetch
+        self.services = services
+        device = DeviceTurns.key(camera)
         title = Self.baseName(recording, camera: camera)
-        temporary = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VMSNext-downloads", isDirectory: true)
-            .appendingPathComponent("\(id.uuidString).mp4")
+        temporary = folder.appendingPathComponent("\(id.uuidString).mp4")
+    }
+
+    /// Do equipamento de verdade.
+    convenience init(recording: Recording, camera: Camera) {
+        self.init(recording: recording, camera: camera, folder: Self.temporaryFolder, makeFetch: { recording, camera, segment in
+            RecordingFetch(recording: recording, camera: camera, segment: segment, trace: PlaybackTrace.make(name: "download"))
+        })
     }
 
     /// Câmera, dia, horário e tipo.
@@ -58,216 +134,329 @@ final class RecordingDownload: ObservableObject, Identifiable {
         return "\(camera.displayName) \(AppPreferences.stamp(recording.begin)) \(recording.kind.label)\(extra)"
     }
 
-    func start() {
-        guard state == .waiting else { return }
-        state = .running
-        AppLog.shared.add(.file, String(localized: "Download de gravação: \(title).mp4"), device: camera.displayName)
-        Task { await run() }
+    /// Apaga o que sobrou da abertura anterior. Só ao abrir o app, antes do primeiro download.
+    static func clearOnLaunch(_ folder: URL = temporaryFolder) {
+        try? FileManager.default.removeItem(at: folder)
     }
 
+    /// Começa, ou continua um que parou. Cancelado não volta.
+    func start() {
+        switch state {
+        case .waiting, .retrying: break
+        // Pedido outra vez depois de desistir: pode recomeçar do início de novo.
+        case .failed: startedOver = false
+        case .running, .finished, .cancelled: return
+        }
+        state = .running
+        advanced = false
+        if !logged {
+            logged = true
+            services.log(String(localized: "Download de gravação: \(title).mp4"), camera)
+        }
+        // Já assistido inteiro: sai do cache, sem falar com o equipamento (nem precisar da senha).
+        if let watched = services.watched(recording, camera) { return export(watched) }
+        // Já tinha chegado inteiro: faltou só o MP4.
+        if let segment, segment.state == .ended { return export(segment) }
+        connect()
+    }
+
+    /// Para e volta a esperar, com o que chegou guardado. Volta quando o equipamento soltou a conexão. Não interrompe o
+    /// MP4 sendo montado, e uma falha que já tinha acontecido continua falha.
+    func hold() async {
+        letGo()
+        await closing?.value
+    }
+
+    /// A parte do `hold()` que acontece já: a conexão é solta sem esperar o equipamento.
+    func letGo() {
+        if case .retrying = state { state = .waiting }
+        if fetch != nil {
+            release(then: .wait)
+        } else if closing != nil, case .startOver = next {
+            next = .wait
+        }
+    }
+
+    /// Para e apaga o que chegou.
     func cancel() {
         guard state.isPending else { return }
-        if let staging {
-            try? FileManager.default.removeItem(at: staging)
-        } else {
-            stopMedia()
-            export?.cancel()
-        }
-        end(.cancelled)
+        state = .cancelled
+        if fetch != nil { release(then: .wait) }
+        export?.cancel()
+        export = nil
+        if let staging { try? FileManager.default.removeItem(at: staging) }
+        discard()
+        // Fechando, o aviso vem depois.
+        if closing == nil { onEnd?() }
     }
 
-    private func run() async {
-        guard state == .running else { return }
-        // Já assistido inteiro: sai do cache, sem falar com o equipamento (nem precisar da senha).
-        if let segment = PlaybackCache.shared.complete(PlaybackCache.key(recording, camera), recording: recording) {
-            return exportCached(segment)
-        }
-        guard let password = Vault.shared.password(for: camera.keychainAccount) else {
-            end(.failed(String(localized: "Senha da câmera não definida.")))
-            return
-        }
-        let writer = MP4FrameWriter(url: temporary, begin: recording.begin)
-        self.writer = writer
-        let expected = max(Double(recording.sizeKB) * 1024, 1)
-        let recordingEnd = recording.end
-        let parser = XMMediaParser()
-        // A duração de cada quadro vem do áudio de cada GOP (o fps do cabeçalho às vezes vem errado).
-        let timer = GOPTimer()
-        let write: ([GOPTimer.Event]) -> Void = { events in
-            for event in events {
-                switch event {
-                case .video(let frame, let duration): writer.append(frame, codec: parser.codec, duration: duration)
-                case .audio(let data, let codec): writer.appendAudio(data, codec: codec)
-                }
-            }
-        }
-        // Hora do último quadro-chave: diz se uma conexão fechada sem aviso chegou até o fim.
-        var lastKey: Date?
-        parser.onFrame = { frame in
-            if let time = frame.timestamp { lastKey = time }
-            write(timer.frame(frame, headerFps: parser.fps))
-        }
-        parser.onAudio = { data, codec in timer.audio(data, codec: codec) }
-        let stall = DownloadStall()
+    /// Só a fila chama: caiu e vai tentar de novo daqui a pouco.
+    func willRetry(attempt: Int) {
+        guard case .failed = state else { return }
+        state = .retrying(attempt: attempt)
+    }
 
-        do {
-            try FileManager.default.createDirectory(at: temporary.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let client = DVRIPClient(host: camera.host, port: camera.dvripPort)
-            self.client = client
-            try await client.connect()
-            try await client.login(username: camera.username, password: password)
-            // Cancelado enquanto entrava: não abre a conexão de vídeo.
-            guard state == .running else { return client.close() }
-
-            let media = DVRIPMediaConnection(host: camera.host, port: camera.dvripPort, kind: .playback)
-            self.media = media
-            var received = 0
-            var reported = 0
-            let trace = PlaybackTrace.make(name: "download")
-            var head = StreamHead(recording)
-            media.onData = { [weak self] data in
-                stall.received()
-                trace?.data(data)
-                parser.push(head.filter(data))
-                received += data.count
-                if received - reported > 256 * 1024 {
-                    reported = received
-                    let value = min(Double(received) / expected, 0.99)
-                    DispatchQueue.main.async { self?.progress = value }
-                }
-            }
-            media.onEnd = { [weak self, weak media] in
-                // Daqui em diante não vem mais nada: terminar e mover o MP4 pode demorar.
-                stall.stop()
-                guard StreamEnd.isWhole(clean: media?.endedCleanly ?? false, lastKey: lastKey, recordingEnd: recordingEnd) else {
-                    writer.cancel()
-                    DispatchQueue.main.async { self?.end(.failed(String(localized: "A conexão caiu antes do fim. Baixe de novo."))) }
-                    return
-                }
-                write(timer.finish(headerFps: parser.fps))
-                writer.finish { error in
-                    DispatchQueue.main.async { self?.writerDidFinish(error) }
-                }
-            }
-            media.onFailure = { [weak self] error in
-                writer.cancel()
-                DispatchQueue.main.async { self?.end(.failed(error.localizedDescription)) }
-            }
-
-            let parameters: [String: Any] = [
-                "Parameter": [
-                    "PlayMode": "ByName", "FileName": recording.fileName, "StreamType": recording.stream,
-                    "Value": 0, "TransMode": "TCP", "IntelligentPlayBack": 0,
-                ] as [String: Any],
-                "StartTime": DeviceTime.string(recording.begin),
-                "EndTime": DeviceTime.string(recording.end),
-            ]
-            try await media.claim(session: client.sessionValue, sessionString: client.sessionString, parameters: parameters)
-            guard state == .running else { return media.close() }
-            var start = parameters
-            start["Action"] = "DownloadStart"
-            stall.start()
-            watch(stall)
-            try await client.command(code: 1420, name: "OPPlayBack", payload: start)
-        } catch {
-            guard state == .running else { return }
-            stopMedia()
-            end(.failed(error.localizedDescription))
+    /// Só a fila chama: quem esperava (ou acabou de falhar) para com este motivo, sem falar com o equipamento.
+    func giveUp(_ failure: DownloadFailure) {
+        switch state {
+        case .waiting, .retrying, .failed: state = .failed(failure)
+        case .running, .finished, .cancelled: break
         }
     }
 
-    private func exportCached(_ segment: CachedSegment) {
-        do {
-            try FileManager.default.createDirectory(at: temporary.deletingLastPathComponent(), withIntermediateDirectories: true)
-        } catch {
-            return end(.failed(error.localizedDescription))
+    /// Pedido da pessoa: volta para a fila com o que já chegou, e pode recomeçar do início de novo. false = não se aplica.
+    func requeue() -> Bool {
+        switch state {
+        case .failed, .retrying: break
+        case .waiting, .running, .finished, .cancelled: return false
         }
-        let export = CacheExport(segment: segment, url: temporary, begin: recording.begin)
-        self.export = export
-        export.start(progress: { [weak self] value in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.progress = value } }
-        }, completion: { [weak self] error in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.writerDidFinish(error) } }
-        })
+        startedOver = false
+        state = .waiting
+        return true
+    }
+
+    /// Apaga o que chegou. Só para quem sai da lista: o download não continua mais daqui.
+    func discard() {
+        segment?.discard()
+        segment = nil
+        try? FileManager.default.removeItem(at: temporary)
+    }
+
+    // MARK: - Receber
+
+    private func connect() {
+        // Sem quadro-chave não há onde emendar.
+        if segment?.lastTime == nil { dropPart() }
+        segment?.reopen()
+        let from = segment?.lastTime
+        if segment == nil {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            segment = CachedSegment(url: folder.appendingPathComponent("\(UUID().uuidString).xm"),
+                                    onGrow: { _ in }, onFinish: { _ in })
+        }
+        guard let segment else {
+            return release(then: .fail(.disk(String(localized: "Não foi possível guardar o vídeo no Mac."))))
+        }
+        _ = segment.claim()
+        let fetch = makeFetch(recording, camera, segment)
+        self.fetch = fetch
+        fetch.onProgress = { [weak self, weak fetch] in
+            guard let self, let fetch, self.fetch === fetch else { return }
+            received()
+        }
+        fetch.onEnd = { [weak self, weak fetch] error in
+            guard let self, let fetch, self.fetch === fetch else { return }
+            fetchDidEnd(error)
+        }
+        fetch.onResumeFailed = { [weak self, weak fetch] in
+            guard let self, let fetch, self.fetch === fetch else { return }
+            resumeDidFail()
+        }
+        lastData = services.now()
+        meter = DownloadSpeed()
+        measured = 0
+        watch(fetch)
+        Task { [recording] in
+            if let from {
+                await fetch.start(from: max(from.addingTimeInterval(-PlaybackSession.resumeMargin), recording.begin), resuming: true)
+            } else {
+                await fetch.start(from: recording.begin, resuming: false)
+            }
+        }
+    }
+
+    private func received() {
+        lastData = services.now()
+        if checkSpace() { report() }
+    }
+
+    /// false = faltou espaço e o download parou.
+    private func checkSpace() -> Bool {
+        guard segment?.state == .noSpace else { return true }
+        release(then: .fail(.disk(String(localized: "Sem espaço no Mac para baixar o vídeo. Libere espaço e tente de novo."))))
+        return false
+    }
+
+    private func fetchDidEnd(_ error: Error?) {
+        guard checkSpace() else { return }
+        if let error { return release(then: .fail(DownloadFailure(error))) }
+        guard segment?.lastTime != nil else {
+            // Nada aproveitável: a próxima vez pede tudo outra vez.
+            release(then: .fail(.refused(String(localized: "O equipamento não enviou vídeo para este arquivo."))))
+            return dropPart()
+        }
+        release(then: .export)
+        show(Self.receiving)
+    }
+
+    /// Passou do ponto sem emendar: recomeça do início, uma vez só.
+    private func resumeDidFail() {
+        guard checkSpace() else { return }
+        guard !startedOver else { return release(then: .fail(.cut)) }
+        startedOver = true
+        release(then: .startOver)
+        dropPart()
+    }
+
+    private func dropPart() {
+        discard()
+        progress = 0
     }
 
     /// Um equipamento que para de enviar sem fechar a conexão não pode segurar a fila.
-    private func watch(_ stall: DownloadStall) {
-        Task { [weak self] in
+    private func watch(_ fetch: any RecordingFetching) {
+        let every = services.checkEvery
+        Task { [weak self, weak fetch] in
             while true {
-                try? await Task.sleep(for: .seconds(5))
-                guard let self, state == .running else { return }
-                if stall.isStalled {
-                    stopMedia()
-                    end(.failed(String(localized: "O equipamento parou de enviar. Baixe de novo.")))
-                    return
-                }
+                try? await Task.sleep(for: every)
+                guard let self, let fetch, self.fetch === fetch else { return }
+                if DownloadStall.isStalled(lastData: lastData, now: services.now()) { return release(then: .fail(.stalled)) }
+                // Sem dado novo, a velocidade cai.
+                report()
             }
         }
     }
 
-    /// Fecha a conexão de vídeo e, na fila dela (onde os quadros são escritos), descarta o MP4.
-    private func stopMedia() {
-        guard let media, let writer else { return }
-        let temporary = temporary
-        media.abort {
-            writer.cancel()
-            try? FileManager.default.removeItem(at: temporary)
+    /// Andamento e velocidade, no máximo 4 vezes por segundo: cada aviso redesenha a linha do download.
+    private func report(now force: Bool = false) {
+        guard let fetch, let segment else { return }
+        let size = segment.size
+        if size > farthest {
+            farthest = size
+            if !advanced {
+                advanced = true
+                onAdvance?()
+            }
+        }
+        let time = services.now()
+        guard force || time - reported >= Self.reportEvery else { return }
+        reported = time
+        let bytes = fetch.bytesReceived
+        if bytes > measured {
+            meter.add(bytes: bytes - measured, at: time)
+            measured = bytes
+        }
+        // Na emenda o trecho encolhe um pouco antes de crescer.
+        show(Self.receiving * min(Double(size) / max(Double(recording.sizeKB) * 1024, 1), 1))
+        let speed = meter.perSecond(at: time)
+        if speed != self.speed { self.speed = speed }
+    }
+
+    private func show(_ value: Double) {
+        if value > progress { progress = value }
+    }
+
+    /// Para a busca na hora, espera o equipamento soltar a conexão e segue para `next`.
+    private func release(then next: Next) {
+        guard closing == nil else { return }
+        self.next = next
+        let fetch = fetch
+        fetch?.stop()
+        // Depois do `stop()` nada mais entra no trecho: o tamanho desta vez é o final.
+        report(now: true)
+        self.fetch = nil
+        speed = nil
+        closing = Task {
+            await fetch?.stopAndWait()
+            closing = nil
+            released()
         }
     }
 
-    /// O MP4 está pronto: leva para a pasta de downloads com um nome oculto, fora da principal.
-    private func writerDidFinish(_ error: String?) {
+    private func released() {
+        onRelease?()
         guard state == .running else {
+            // Cancelado enquanto fechava.
+            onEnd?()
+            return
+        }
+        switch next {
+        case .wait: state = .waiting
+        case .startOver: connect()
+        case .export: if let segment { export(segment) }
+        case let .fail(failure):
+            state = .failed(failure)
+            onEnd?()
+        }
+    }
+
+    // MARK: - MP4
+
+    private func export(_ source: CachedSegment) {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        } catch {
+            return release(then: .fail(.disk(error.localizedDescription)))
+        }
+        let export = CacheExport(segment: source, url: temporary, begin: recording.begin)
+        self.export = export
+        let base = progress
+        export.start(progress: { [weak self] value in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.exported(base + (1 - base) * value) } }
+        }, completion: { [weak self] error in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.exportDidEnd(error) } }
+        })
+    }
+
+    private func exported(_ value: Double) {
+        let time = services.now()
+        guard state == .running, time - reported >= Self.reportEvery else { return }
+        reported = time
+        show(value)
+    }
+
+    /// O MP4 está pronto: leva para a pasta de downloads com um nome oculto, fora da principal.
+    private func exportDidEnd(_ error: String?) {
+        guard state == .running, let export else {
             try? FileManager.default.removeItem(at: temporary)
             return
         }
-        if let error { return end(.failed(error)) }
-        let folder = AppPreferences.shared.downloadFolder
+        if let error { return exportFailed(error) }
+        let folder = services.destination()
         let staging = folder.appendingPathComponent(".\(id.uuidString).mp4")
         self.staging = staging
         let temporary = temporary
+        let times = export.times
         Task {
             do {
                 try await Task.detached {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     try FileManager.default.moveItem(at: temporary, to: staging)
                 }.value
-                try publish(staging, in: folder)
+                try publish(staging, in: folder, times: times)
             } catch {
                 try? FileManager.default.removeItem(at: staging)
-                end(.failed(error.localizedDescription))
+                exportFailed(error.localizedDescription)
             }
         }
     }
 
     /// Dá o nome final. Na principal, para o nome livre valer até o arquivo tê-lo.
-    private func publish(_ staging: URL, in folder: URL) throws {
-        guard state == .running,
-              let final = AppPreferences.shared.destination(named: title, in: folder, type: .mpeg4Movie, ask: false)
-        else {
+    private func publish(_ staging: URL, in folder: URL, times: RecordingTimeMap) throws {
+        guard state == .running else {
             // Cancelado durante a cópia.
             try? FileManager.default.removeItem(at: staging)
             return
         }
+        let final = AppPreferences.freeURL(named: title, in: folder, type: .mpeg4Movie)
         try FileManager.default.moveItem(at: staging, to: final)
+        self.staging = nil
+        export = nil
         url = final
         progress = 1
-        DownloadedRecordings.shared.mark(recording, camera: camera, url: final, times: export?.times ?? writer?.times)
-        end(.finished)
+        services.mark(recording, camera, final, times)
+        discard()
+        state = .finished
+        onEnd?()
     }
 
-    private func end(_ result: State) {
-        guard state.isPending else { return }
-        state = result
-        if result != .finished { try? FileManager.default.removeItem(at: temporary) }
-        client?.close()
-        client = nil
-        media = nil
-        writer = nil
+    /// O vídeo que chegou fica guardado: tentar de novo só monta o MP4 outra vez.
+    private func exportFailed(_ text: String) {
+        guard state == .running else { return }
         export = nil
-        onEnd?()
-        onEnd = nil
+        staging = nil
+        try? FileManager.default.removeItem(at: temporary)
+        release(then: .fail(.disk(text)))
     }
 }
 
@@ -335,24 +524,11 @@ final class CacheExport: @unchecked Sendable {
     }
 }
 
-/// Há quanto tempo o equipamento não manda nada. Marcado na fila da conexão e conferido na principal.
-final class DownloadStall: @unchecked Sendable {
+/// O equipamento parou de enviar sem fechar a conexão.
+enum DownloadStall {
     private static let limit: TimeInterval = 60
-    private let lock = NSLock()
-    /// nil antes do pedido e depois do fim da transmissão.
-    private var lastData: TimeInterval?
 
-    static func isStalled(lastData: TimeInterval?, now: TimeInterval) -> Bool {
-        lastData.map { now - $0 >= limit } == true
-    }
-
-    // O tempo ligado do Mac não conta o repouso nem muda quando o relógio é acertado.
-    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
-
-    func start() { lock.withLock { lastData = now } }
-    func received() { lock.withLock { if lastData != nil { lastData = now } } }
-    func stop() { lock.withLock { lastData = nil } }
-    var isStalled: Bool { lock.withLock { Self.isStalled(lastData: lastData, now: now) } }
+    static func isStalled(lastData: TimeInterval, now: TimeInterval) -> Bool { now - lastData >= limit }
 }
 
 /// Escreve quadros em MP4 (vídeo sem recomprimir e, se houver, áudio G.711 convertido para AAC).

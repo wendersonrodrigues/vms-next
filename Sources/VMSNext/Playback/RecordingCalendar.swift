@@ -37,15 +37,17 @@ final class DownloadedRecordings: ObservableObject {
     /// `downloadedFiles` já calculado por câmera: o disco só é olhado quando a lista ou os baixados mudam.
     private var names: [Camera.ID: (list: [Recording], files: Set<String>)] = [:]
 
-    private let fileURL: URL = {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("VMSNext", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("downloaded-recordings.json")
-    }()
+    private let fileURL: URL
 
-    private init() {
-        if let data = try? Data(contentsOf: fileURL),
+    /// `fileURL` só muda nos testes, para não tocar no arquivo de verdade.
+    init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? {
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("VMSNext", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir.appendingPathComponent("downloaded-recordings.json")
+        }()
+        if let data = try? Data(contentsOf: self.fileURL),
            let saved = try? JSONDecoder().decode([Item].self, from: data)
         {
             // Esquece os arquivos que foram apagados ou movidos.
@@ -214,7 +216,7 @@ struct RecordingCalendar: View {
 
     private var header: some View {
         HStack {
-            Text(state.month.formatted(.dateTime.month(.wide).year())).font(.headline)
+            Text(state.month.formatted(.dateTime.month(.wide).year())).font(AppFont.heading)
             if state.loading { ProgressView().controlSize(.mini) }
             Spacer()
             Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
@@ -244,21 +246,23 @@ struct RecordingCalendar: View {
 
     private var grid: some View {
         let days = monthDays
+        // Uma vez por desenho (percorre todos os baixados); não guardar entre desenhos, para o download novo aparecer.
+        let savedDays = downloaded.days(camera: camera, month: state.month)
         return VStack(spacing: 2) {
             ForEach(0 ..< days.count / 7, id: \.self) { row in
                 HStack(spacing: 2) {
                     ForEach(0 ..< 7, id: \.self) { column in
-                        if let date = days[row * 7 + column] { dayCell(date) } else { Color.clear.frame(width: cell, height: cell) }
+                        if let date = days[row * 7 + column] { dayCell(date, savedDays: savedDays) } else { Color.clear.frame(width: cell, height: cell) }
                     }
                 }
             }
         }
     }
 
-    private func dayCell(_ date: Date) -> some View {
+    private func dayCell(_ date: Date, savedDays: Set<Int>) -> some View {
         let day = calendar.component(.day, from: date)
         let recorded = state.recordedDays[RecordingCalendarState.key(state.month, camera: camera)]?.contains(day) ?? false
-        let saved = downloaded.days(camera: camera, month: state.month).contains(day)
+        let saved = savedDays.contains(day)
         let isSelected = calendar.isDate(date, inSameDayAs: selected)
         let future = date > Date()
         let isToday = calendar.isDateInToday(date)
@@ -273,7 +277,7 @@ struct RecordingCalendar: View {
                 RoundedRectangle(cornerRadius: Radius.small)
                     .strokeBorder(isToday && !isSelected ? Theme.accent : Color.clear, lineWidth: 1)
                 Text("\(day)")
-                    .font(.callout.weight(recorded || saved ? .semibold : .regular).monospacedDigit())
+                    .font(AppFont.body.weight(recorded || saved ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(isSelected ? Color.white : future ? Color.secondary.opacity(0.5) : Color.primary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if saved {

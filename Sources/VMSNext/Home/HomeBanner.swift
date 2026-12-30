@@ -9,6 +9,9 @@ struct HomeBanner: View {
 
     @StateObject private var city = CityField()
     @Environment(\.calendar) private var calendar
+    @Environment(\.colorScheme) private var scheme
+    /// Texto sobre a imagem: branco na da noite, azul bem escuro na do dia.
+    private var ink: Color { scheme == .dark ? .white : Theme.bannerInk }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -30,7 +33,7 @@ struct HomeBanner: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(ink)
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.l)
         .frame(maxWidth: .infinity, minHeight: 120)
@@ -45,7 +48,7 @@ struct HomeBanner: View {
                     .font(.system(size: 20, weight: .semibold))
                 Text(context.date.formatted(Date.FormatStyle(date: .complete, time: .omitted,
                                                              capitalizationContext: .beginningOfSentence)))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(ink.opacity(0.88))
             }
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -53,25 +56,33 @@ struct HomeBanner: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(.white.opacity(0.22)).frame(width: 1, height: 60)
+        Rectangle().fill(ink.opacity(0.22)).frame(width: 1, height: 60)
     }
 
-    /// Casa à noite (gerada no Magnific), escurecida para o texto.
+    /// A casa à noite ou, no tema claro, de dia (geradas no Magnific), com um véu para o texto.
     private var background: some View {
         ZStack {
-            if let image = Self.image {
+            if let image = scheme == .dark ? Self.night : Self.day {
                 Color.clear.overlay { Image(nsImage: image).resizable().scaledToFill() }
-                Color.black.opacity(0.65)
+                if scheme == .dark {
+                    Color.black.opacity(0.65)
+                } else {
+                    LinearGradient(colors: [.white.opacity(0.25), .white.opacity(0.8)], startPoint: .center, endPoint: .trailing)
+                }
             } else {
-                Theme.accentGradient
+                if scheme == .dark { Theme.accentGradient } else { Theme.selection }
             }
         }
         .clipped()
         .accessibilityHidden(true)
     }
 
-    private static let image: NSImage? = Bundle.main.resourceURL
-        .flatMap { NSImage(contentsOf: $0.appendingPathComponent("Previews/banner.jpg")) }
+    private static let night = picture("banner")
+    private static let day = picture("banner-light")
+
+    private static func picture(_ name: String) -> NSImage? {
+        Bundle.main.resourceURL.flatMap { NSImage(contentsOf: $0.appendingPathComponent("Previews/\(name).jpg")) }
+    }
 
     // MARK: - Clima
 
@@ -79,8 +90,10 @@ struct HomeBanner: View {
         HStack(spacing: Space.m) {
             if let weather = model.weather {
                 let info = HomeModel.describe(weather)
+                // As nuvens coloridas do sistema são brancas: somem na imagem clara.
                 Image(systemName: info.icon)
-                    .symbolRenderingMode(.multicolor)
+                    .symbolRenderingMode(scheme == .dark ? .multicolor : .hierarchical)
+                    .foregroundStyle(scheme == .dark ? ink : Theme.accent)
                     .font(.system(size: 28))
                     .accessibilityHidden(true)
                 Text("\(Int(weather.temperature.rounded()))°C").font(.system(size: 30, weight: .semibold))
@@ -122,7 +135,7 @@ struct HomeBanner: View {
         }
         .padding(Space.m)
         .frame(width: 240)
-        // A faixa escreve em branco; o balão volta à cor de texto normal.
+        // A faixa tem cor própria; o balão volta à cor de texto normal.
         .foregroundStyle(Color.primary)
     }
 
@@ -156,7 +169,7 @@ struct HomeBanner: View {
                 Link("GitHub", destination: NavigationRail.githubURL)
                     // Link é um botão por dentro: sem isto ganha o fundo dos botões do app.
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .underline()
             }
             Text("Código aberto, na sua rede, sem nuvem")

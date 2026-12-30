@@ -99,21 +99,29 @@ final class AppPreferences: ObservableObject {
     /// Devolve nil se a pessoa cancelar.
     /// `ask` = nil segue a preferência "perguntar onde salvar"; false salva direto na pasta.
     func destination(named name: String, in folder: URL, type: UTType, ask: Bool? = nil) -> URL? {
-        let clean = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let ext = type.preferredFilenameExtension ?? "dat"
         if ask ?? askWhereToSave {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [type]
             panel.canCreateDirectories = true
             panel.directoryURL = folder
-            panel.nameFieldStringValue = "\(clean).\(ext)"
+            panel.nameFieldStringValue = Self.fileName(name, type: type)
             return panel.runModal() == .OK ? panel.url : nil
         }
+        return Self.freeURL(named: name, in: folder, type: type)
+    }
+
+    private static func fileName(_ name: String, type: UTType, suffix: String = "") -> String {
+        let clean = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        return "\(clean)\(suffix).\(type.preferredFilenameExtension ?? "dat")"
+    }
+
+    /// Nome que ainda não existe na pasta.
+    static func freeURL(named name: String, in folder: URL, type: UTType) -> URL {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder.appendingPathComponent("\(clean).\(ext)")
+        var url = folder.appendingPathComponent(fileName(name, type: type))
         var counter = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(clean) \(counter).\(ext)")
+            url = folder.appendingPathComponent(fileName(name, type: type, suffix: " \(counter)"))
             counter += 1
         }
         return url

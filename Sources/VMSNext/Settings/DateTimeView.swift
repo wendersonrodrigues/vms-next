@@ -339,7 +339,7 @@ struct DateTimeView: View {
                         }
                     }
                 }
-                .formStyle(.grouped)
+                .pageForm()
             }
 
             Divider()
@@ -368,12 +368,13 @@ struct DateTimeView: View {
             if let minutes = model.timeZoneMinutes {
                 // Lista do VMS antigo; o valor atual sempre aparece, mesmo fora dela.
                 let options = DateTimeModel.timeZones.contains(minutes) ? DateTimeModel.timeZones : DateTimeModel.timeZones + [minutes]
-                Picker(selection: Binding(get: { minutes }, set: { model.timeZoneMinutes = $0 })) {
-                    ForEach(options, id: \.self) { Text(DateTimeModel.timeZoneLabel($0)).tag($0) }
-                } label: {
-                    FieldLabel(String(localized: "Fuso horário"), original: "Fuso horário",
-                               detail: String(localized: "Define a hora local do equipamento. No Brasil (Brasília) é UTC−03:00."))
-                }
+                // Opções compridas vão em par só com largura: numa coluna estreita a lista desceria sozinha.
+                FieldPair(twoFrom: CompactLayout.longPair) {
+                    CompactPicker(String(localized: "Fuso horário"), selection: Binding(get: { minutes }, set: { model.timeZoneMinutes = $0 }),
+                                  detail: String(localized: "Define a hora local do equipamento. No Brasil (Brasília) é UTC−03:00.")) {
+                        ForEach(options, id: \.self) { Text(DateTimeModel.timeZoneLabel($0)).tag($0) }
+                    }
+                } second: {}
             }
             Button {
                 Task { await model.syncWithMac() }
@@ -388,111 +389,131 @@ struct DateTimeView: View {
     private var deviceSection: some View {
         Section("Equipamento") {
             if model.hostName != nil {
-                TextField(text: Binding(get: { model.hostName ?? "" }, set: { model.hostName = $0 })) {
-                    FieldLabel(String(localized: "Nome do equipamento"), original: "Device Name",
-                               detail: String(localized: "Nome que o equipamento mostra no monitor, no iCSee e nas buscas da rede."))
-                }
+                CompactTextField(String(localized: "Nome do equipamento"),
+                                 text: Binding(get: { model.hostName ?? "" }, set: { model.hostName = $0 }),
+                                 detail: String(localized: "Nome que o equipamento mostra no monitor, no iCSee e nas buscas da rede."))
             }
             if let logout = model.autoLogout {
-                Stepper(value: Binding(get: { logout }, set: { model.autoLogout = $0 }), in: 0 ... 60) {
-                    FieldLabel(logout == 0 ? String(localized: "Saída automática: nunca") : String(localized: "Saída automática: \(logout) min"), original: "Auto logoff",
-                               detail: String(localized: "Tempo sem uso até o menu do monitor ligado ao equipamento pedir a senha de novo. 0 = nunca."))
-                }
+                FieldPair {
+                    NumberBox(String(localized: "Saída automática"),
+                              value: Binding(get: { model.autoLogout ?? logout }, set: { model.autoLogout = $0 }),
+                              in: 0 ... 60, unit: "min",
+                              detail: String(localized: "Tempo sem uso até o menu do monitor ligado ao equipamento pedir a senha de novo. 0 = nunca."))
+                } second: {}
             }
         }
     }
 
     private var ntpSection: some View {
         Section {
-            Toggle(isOn: $model.ntpEnabled) {
-                FieldLabel(String(localized: "Acertar automaticamente pela internet"), original: "NTP",
-                           detail: String(localized: "O equipamento consulta um servidor de horário e corrige o relógio sozinho."))
-            }
-            if let mode = model.ntpServerMode {
-                Picker(selection: Binding(get: { mode }, set: { model.ntpServerMode = $0 })) {
-                    Text("Escolher automaticamente").tag(DateTimeModel.ntpAutoServer)
-                    Text("Usar o servidor abaixo").tag(DateTimeModel.ntpCustomServer)
-                } label: {
-                    FieldLabel(String(localized: "Servidor"), original: "Auto Select Server / Custom",
-                               detail: String(localized: "No automático o equipamento usa os servidores de horário que já conhece."))
+            FieldPair(twoFrom: CompactLayout.longPair) {
+                CompactToggle(String(localized: "Acertar automaticamente pela internet"), isOn: $model.ntpEnabled,
+                              detail: String(localized: "O equipamento consulta um servidor de horário e corrige o relógio sozinho."))
+            } second: {
+                if let mode = model.ntpServerMode {
+                    CompactPicker(String(localized: "Servidor"), selection: Binding(get: { mode }, set: { model.ntpServerMode = $0 }),
+                                  detail: String(localized: "No automático o equipamento usa os servidores de horário que já conhece.")) {
+                        Text("Escolher automaticamente").tag(DateTimeModel.ntpAutoServer)
+                        Text("Usar o servidor abaixo").tag(DateTimeModel.ntpCustomServer)
+                    }
+                    .disabled(!model.ntpEnabled)
                 }
-                .pickerStyle(.radioGroup)
-                .disabled(!model.ntpEnabled)
             }
-            TextField(text: $model.ntpServer) {
-                FieldLabel(String(localized: "Servidor de horário"), detail: String(localized: "Para o Brasil, a.ntp.br ou pool.ntp.org funcionam bem."))
+            FieldPair(twoFrom: CompactLayout.longPair) {
+                CompactTextField(String(localized: "Servidor de horário"), text: $model.ntpServer,
+                                 detail: String(localized: "Para o Brasil, a.ntp.br ou pool.ntp.org funcionam bem."))
+                    .disabled(!model.ntpEnabled || model.ntpServerMode == DateTimeModel.ntpAutoServer)
+            } second: {
+                NumberBox(String(localized: "Conferir a cada"), value: $model.ntpPeriod, in: 1 ... 1440, unit: "min")
+                    .disabled(!model.ntpEnabled)
             }
-            .disabled(!model.ntpEnabled || model.ntpServerMode == DateTimeModel.ntpAutoServer)
-            Stepper(value: $model.ntpPeriod, in: 1 ... 1440) {
-                FieldLabel(String(localized: "Conferir a cada \(model.ntpPeriod) min"), original: "UpdatePeriod")
-            }
-            .disabled(!model.ntpEnabled)
         } header: {
             Text("Sincronização automática")
         }
     }
 
+    private enum FormatField { case date, separator, time, dst, language, overwrite, video }
+
+    /// Ordem da tela; o que o equipamento não informa não entra.
+    private var shortFormats: [FormatField] {
+        model.hasDST ? [.date, .separator, .time, .dst] : [.date, .separator, .time]
+    }
+
+    /// Os de opção comprida.
+    private var longFormats: [FormatField] {
+        var fields: [FormatField] = []
+        if model.language != nil { fields.append(.language) }
+        if model.videoFormat != nil { fields.append(.video) }
+        // Por último: sozinho na linha toda, não deixa meia linha vazia antes nem depois.
+        if model.overwrite != nil { fields.append(.overwrite) }
+        return fields
+    }
+
     private var formatSection: some View {
         Section("Formato e idioma") {
-            Picker(selection: $model.dateFormat) {
+            FieldPairs(shortFormats) { formatField($0) }
+            // "Disco cheio" tem a opção mais comprida: a linha toda, para não cortar.
+            FieldPairs(longFormats, twoFrom: CompactLayout.longPair, wide: { $0 == .overwrite }) { formatField($0) }
+        }
+    }
+
+    @ViewBuilder
+    private func formatField(_ field: FormatField) -> some View {
+        switch field {
+        case .date:
+            CompactPicker(String(localized: "Ordem da data"), selection: $model.dateFormat,
+                          detail: String(localized: "Como a data aparece sobre o vídeo e nas telas do equipamento.")) {
                 ForEach(DateTimeModel.dateFormats, id: \.value) { Text($0.label).tag($0.value) }
                 if !DateTimeModel.dateFormats.contains(where: { $0.value == model.dateFormat }) {
                     Text(model.dateFormat).tag(model.dateFormat)
                 }
-            } label: {
-                FieldLabel(String(localized: "Ordem da data"), original: "Formato de data", detail: String(localized: "Como a data aparece sobre o vídeo e nas telas do equipamento."))
             }
-            Picker(selection: $model.separator) {
+        case .separator:
+            CompactPicker(String(localized: "Separador da data"), selection: $model.separator) {
                 ForEach(DateTimeModel.separators, id: \.value) { Text($0.label).tag($0.value) }
                 if !DateTimeModel.separators.contains(where: { $0.value == model.separator }) {
                     Text(model.separator).tag(model.separator)
                 }
-            } label: {
-                FieldLabel(String(localized: "Separador da data"), original: "Separador")
             }
-            Picker(selection: $model.timeFormat) {
+        case .time:
+            CompactPicker(String(localized: "Formato da hora"), selection: $model.timeFormat) {
                 ForEach(DateTimeModel.timeFormats, id: \.value) { Text($0.label).tag($0.value) }
                 if !DateTimeModel.timeFormats.contains(where: { $0.value == model.timeFormat }) {
                     Text(model.timeFormat).tag(model.timeFormat)
                 }
-            } label: {
-                FieldLabel(String(localized: "Formato da hora"), original: "Formato de hora")
             }
-            if model.hasDST {
-                Toggle(isOn: $model.dstOn) {
-                    FieldLabel(String(localized: "Horário de verão"), original: "DST",
-                               detail: String(localized: "O Brasil não usa horário de verão desde 2019; deixe desligado."))
-                }
-            }
+        case .dst:
+            CompactToggle(String(localized: "Horário de verão"), isOn: $model.dstOn,
+                          detail: String(localized: "O Brasil não usa horário de verão desde 2019; deixe desligado."))
+        case .language:
             if let language = model.language {
                 // Só os idiomas que a câmera tem (MultiLanguage), como no VMS antigo; o atual sempre aparece.
                 let codes = model.supportedLanguages.map { $0.contains(language) ? $0 : $0 + [language] }
                     ?? DateTimeModel.languages.map(\.value) + (DateTimeModel.languages.contains { $0.value == language } ? [] : [language])
-                Picker(selection: Binding(get: { language }, set: { model.language = $0 })) {
+                CompactPicker(String(localized: "Idioma do equipamento"),
+                              selection: Binding(get: { model.language ?? language }, set: { model.language = $0 }),
+                              detail: String(localized: "Idioma do menu no monitor ligado ao equipamento. Não muda o VMS Next.")) {
                     ForEach(codes, id: \.self) { Text(DateTimeModel.languageNames[$0] ?? $0).tag($0) }
-                } label: {
-                    FieldLabel(String(localized: "Idioma do equipamento"), original: "Idioma",
-                               detail: String(localized: "Idioma do menu no monitor ligado ao equipamento. Não muda o VMS Next."))
                 }
             }
+        case .overwrite:
             if let overwrite = model.overwrite {
-                Picker(selection: Binding(get: { overwrite }, set: { model.overwrite = $0 })) {
+                CompactPicker(String(localized: "Disco cheio"),
+                              selection: Binding(get: { model.overwrite ?? overwrite }, set: { model.overwrite = $0 }),
+                              detail: String(localized: "O que fazer quando o cartão ou o HD enche. Também aparece em Disco.")) {
                     Text("Sobrescrever (apaga as gravações mais antigas)").tag(true)
                     Text("Parar de gravar").tag(false)
-                } label: {
-                    FieldLabel(String(localized: "Disco cheio"), original: "Hd cheio",
-                               detail: String(localized: "O que fazer quando o cartão ou o HD enche. Também aparece em Disco."))
                 }
             }
+        case .video:
             if let video = model.videoFormat {
-                Picker(selection: Binding(get: { video }, set: { model.videoFormat = $0 })) {
+                CompactPicker(String(localized: "Padrão de vídeo"),
+                              selection: Binding(get: { model.videoFormat ?? video }, set: { model.videoFormat = $0 }),
+                              detail: String(localized: "Define a taxa de quadros base (NTSC 30 qps, PAL 25 qps). No Brasil use NTSC.")) {
                     ForEach(DateTimeModel.videoFormats, id: \.value) { Text($0.label).tag($0.value) }
                     if !DateTimeModel.videoFormats.contains(where: { $0.value == video }) {
                         Text(video).tag(video)
                     }
-                } label: {
-                    FieldLabel(String(localized: "Padrão de vídeo"), original: "Padrão de vídeo",
-                               detail: String(localized: "Define a taxa de quadros base (NTSC 30 qps, PAL 25 qps). No Brasil use NTSC."))
                 }
             }
         }
