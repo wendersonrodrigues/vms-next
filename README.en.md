@@ -3,15 +3,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/logo.png" alt="VMS Next logo" width="140">
+  <img src="docs/images/logo.png" alt="VMS Next logo, video surveillance app for Mac" width="140">
 </p>
 
-<h1 align="center">VMS Next</h1>
+<h1 align="center">VMS Next: video surveillance for Mac</h1>
 
 <p align="center">
-  <b>Xiongmai (iCSee / XMEye) cameras and NVRs, plus ONVIF cameras, in a native app for Macs with Apple Silicon.</b><br>
-  Live view, recordings, alerts and every device setting,<br>
-  built with Swift and SwiftUI. Open source, cloud-free and yours.
+  <b>Watch live, play back recordings and get alerts from your security cameras, right on your Mac.</b><br>
+  Works with Xiongmai cameras and NVRs, the ones used with iCSee and XMEye,<br>
+  and with ONVIF IP cameras from other brands. Open source, no cloud.
 </p>
 
 <p align="center">
@@ -23,37 +23,47 @@
 </p>
 
 <p align="center">
-  <a href="#screens">Screens</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#getting-started">Getting started</a> ·
-  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#compatible-cameras-and-nvrs">Compatibility</a> ·
+  <a href="#installing-on-your-mac">Installation</a> ·
+  <a href="#getting-started-see-your-cameras-on-the-mac">Getting started</a> ·
+  <a href="#video-surveillance-features">Features</a> ·
+  <a href="#frequently-asked-questions">FAQ</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#building-from-source">Building</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/inicio.jpg" alt="VMS Next: Home screen in dark mode" width="100%">
+  <img src="docs/images/inicio.jpg" alt="VMS Next Home screen on the Mac in dark mode: camera thumbnails, latest person and vehicle alerts, disks and device connections" width="100%">
   <br>
   <sub>The Home screen: temperature, cameras with a current thumbnail, the latest alerts with photos, device status and disks.</sub>
 </p>
 
+**VMS Next** is native video surveillance software for the Mac. VMS stands for video management software: the program
+that brings your cameras, recordings and alerts together in one place.
+
+It is for anyone who already has security cameras or a CCTV system built on this equipment and wants to run it from a
+Mac. You can watch your cameras live, find what was recorded on the memory card or the NVR, get notified when a person
+or a vehicle shows up, and adjust Xiongmai devices without leaving the app.
+
 > [!NOTE]
-> **An app built from scratch for the Mac.** VMS Next runs on arm64, decodes video on the M chip's hardware and talks
-> directly to the cameras over the local network, with no cloud and no manufacturer SDK.
+> **Built from scratch for the Mac.** VMS Next is written in Swift and SwiftUI, runs on Macs with Apple Silicon (arm64)
+> and macOS 14 or later, and decodes video on the M chip's hardware. It talks directly to the cameras over the local
+> network, with no cloud and no manufacturer SDK.
 
 <table>
   <tr>
     <td width="25%" valign="top">
-      <h3>🖥️ Native and light</h3>
-      Swift and SwiftUI, with H.264 and H.265 video decoded by the Apple chip. Light even with several cameras on screen.
+      <h3>🖥️ Every camera on one screen</h3>
+      Live view, recordings and alerts in the same app. The Apple chip decodes the H.264 and H.265 video, so it stays light even with several cameras on screen.
     </td>
     <td width="25%" valign="top">
-      <h3>🔒 Everything on your network</h3>
-      Talks directly to cameras and NVRs. Passwords in an encrypted vault and the AI that analyzes alerts stay on this Mac. Nothing goes to the cloud.
+      <h3>🔒 Video stays on your network</h3>
+      It goes straight from the cameras and NVRs to your Mac, never through the cloud. Passwords sit in an encrypted vault, and the AI that analyzes alerts runs only on this Mac.
     </td>
     <td width="25%" valign="top">
-      <h3>🎛️ Complete settings</h3>
-      Image, recording, alarms, network and more, with search and an explanation for each setting. You only see what the camera has.
+      <h3>🎛️ Control of camera and NVR</h3>
+      Image, recording, alarms, network and more on Xiongmai devices, with search and an explanation for each setting. You only see what the camera has.
     </td>
     <td width="25%" valign="top">
       <h3>♿ Made for macOS</h3>
@@ -62,40 +72,41 @@
   </tr>
 </table>
 
-## Screens
+## Screenshots
 
 The screenshots show the app in Portuguese. The whole interface is also available in English.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/ao-vivo-mosaico.jpg" alt="Live cameras in the grid">
+      <img src="docs/images/ao-vivo-mosaico.jpg" alt="Grid with eight live security camera images and the list of cameras and NVR channels on the side">
       <p align="center"><sub>The grid, with the camera list on the side and the screen layout at the top.</sub></p>
-      <h3>Live, your way</h3>
-      <p>Ready-made or custom screen layouts, drag cameras onto the tiles and rotate through screens. Dual-lens cameras
-      become two tiles from a single video. Hover over a tile to see its name, <b>PTZ</b>, sound, photo and record; the
+      <h3>Live cameras, your way</h3>
+      <p>Watch several security cameras at once. Pick a ready-made screen layout or build your own, drag cameras onto the
+      tiles and let the app rotate through screens. Dual-lens cameras become two tiles from a single video. Hover over a tile to see its name, <b>PTZ</b>, sound, photo and record; the
       PTZ control sits at the bottom of the camera list, with presets and patrol.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/gravacoes.jpg" alt="Recordings with the timeline">
+      <img src="docs/images/gravacoes.jpg" alt="Playing back an NVR recording, with the motion and continuous timeline and the day's file list">
       <p align="center"><sub>The day's timeline, with a track for each type of recording and the Files panel on the side.</sub></p>
-      <h3>Recordings on a timeline</h3>
-      <p>The whole day on a ruler from 0:00 to 24:00: <b>motion</b>, <b>alarm</b>, <b>manual</b> and <b>continuous</b>,
+      <h3>Camera and NVR recordings on a timeline</h3>
+      <p>Everything recorded on the camera's card or the NVR, with the whole day on a ruler from 0:00 to 24:00: <b>motion</b>, <b>alarm</b>, <b>manual</b> and <b>continuous</b>,
       each in its own color. Click a point to watch from there, use the arrows to jump to the previous or next clip of a
-      type, and pick the day on a calendar. Download as MP4 or take a photo of the frame.</p>
+      type, and pick the day on a calendar. Download as MP4 or in the original format, join
+      several videos into one file, or take a photo of the frame.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/configuracoes.jpg" alt="Camera settings">
+      <img src="docs/images/configuracoes.jpg" alt="IP camera settings: image colors, night vision and exposure">
       <p align="center"><sub>Categories always on the side, with Search setting at the top.</sub></p>
-      <h3>Every setting</h3>
-      <p>Image and night vision, exposure, on-image text, video quality, recording, photos, disk, smart detection,
+      <h3>Every camera and NVR setting</h3>
+      <p>On Xiongmai devices: image and night vision, exposure, on-image text, video quality, recording, photos, disk, smart detection,
       alarms, network, users and maintenance, for the camera, the NVR or each channel. Only the options the device has
       are shown.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/images/inicio-claro.jpg" alt="Home in light mode">
+      <img src="docs/images/inicio-claro.jpg" alt="VMS Next Home screen in light mode">
       <p align="center"><sub>The same Home screen in light mode.</sub></p>
       <h3>Light, dark and accessible</h3>
       <p>Follows the Mac's theme or the one you choose, with colors that keep their contrast in both modes. Works with
@@ -104,7 +115,18 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
   </tr>
 </table>
 
-## Installation
+## Compatible cameras and NVRs
+
+| Device | With VMS Next |
+|---|---|
+| **Xiongmai cameras and NVRs**, the ones used with iCSee and XMEye | Live view, recordings from the card and the NVR, alerts, photos, recording on the Mac, PTZ on cameras that have it, and the settings screens for each device |
+| **ONVIF IP cameras from other brands** | Live view in HD and SD, photos and recording on the Mac. PTZ and alerts on cameras that support them. Recordings appear on the timeline when the camera records to a Xiongmai NVR added to the app |
+| **Not supported** | NVRs and DVRs from other brands, and Intel Macs |
+
+Features vary from model to model, and the app shows only what the device reports having. The names iCSee and XMEye are
+here only to help you recognize the equipment: VMS Next is an independent project.
+
+## Installing on your Mac
 
 1. Download **`VMS-Next-<version>.dmg`** from the [Releases](https://github.com/wendersonrodrigues/vms-next/releases/latest) page and open the file.
 2. In the window that opens, **drag VMS Next to the Applications folder** (the arrow shows the way; the folder is labeled "Aplicativos"). You can then eject "VMS Next" in the Finder sidebar. There is also a `.zip` if you prefer.
@@ -112,28 +134,30 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 4. Allow access to the **Local Network** when macOS asks: that is how the app talks to the cameras.
 5. Create your **VMS Next login** (a username and password just for this app). It protects the vault that holds the camera passwords.
 
-## Getting started
+## Getting started: see your cameras on the Mac
 
-1. **Add cameras:** go to **Devices → Search the network**. The Xiongmai cameras and NVRs on your network appear; click **Add…**, check the name and enter the **device's username and password** (the same ones used in iCSee/XMEye). Cameras from other brands that speak **ONVIF** also show up in the search. You can also add one by IP with **+ → New camera**.
+1. **Add cameras and NVRs:** go to **Devices → Search the network**. The Xiongmai cameras and NVRs on your network appear; click **Add…**, check the name and enter the **device's username and password** (the same ones used in iCSee/XMEye). IP cameras from other brands that speak **ONVIF** also show up in the search (or under **Add → Camera from another brand (ONVIF)**). You can also add one by IP with **+ → New camera**.
 2. **Watch live:** click **Live** (⌘2). Choose the screen layout at the top of the window and drag cameras from the list onto the tiles. Hover over a tile to see the camera name and the buttons: **PTZ** (on cameras that have it), sound, photo, record on the Mac and **open in single view** (double-clicking also opens it).
 3. **Dual camera** (two images, one above the other): right-click → **Split in two (virtual split)**.
-4. **Recordings:** click **Recordings** and choose the camera in the list. The timeline shows the day; click a point to watch from there and use the date to choose another day (the calendar marks the days with recordings). **Download** saves an MP4 straight to the folder set in Preferences. For a camera with no card that records to the NVR: **Edit camera → Recordings → NVR**.
+4. **Camera or NVR recordings:** click **Recordings** and choose the camera in the list. The timeline shows the day; click a point to watch from there and use the date to choose another day (the calendar marks the days with recordings). **Download** saves straight to the folder set in Preferences, as MP4 or the original (**⋯ → Download format** menu). For a camera with no card that records to the NVR: **Edit camera → Recordings → NVR**.
 5. **Alerts:** in **Events → Alert settings**, choose which types notify you and play a sound, and whether the **AI on the Mac** analyzes the photo of each alert. **View recording** on each alert opens the recording with the playhead at that time.
 6. **Set up a camera:** hover over the name of the camera or NVR in the list and click the **Settings** button, next to **⋯**. Only the options the device has are shown.
 7. **Preferences (⌘,):** photo and download folders, recording on the Mac, theme and background.
 
-### Common questions
+### Troubleshooting
 
 - **"Password not set" or the camera won't connect:** right-click the camera → **Edit…** and check the username and password. After a wrong password, the app waits for you to fix it before trying again, so the camera doesn't lock the user out.
 - **The NVR refuses the login:** in the NVR's network menu, set **network encryption** to **"Remote login requires encryption"** (the wording may vary by model).
 - **The network search finds nothing:** the Mac must be on the same network as the cameras, and VMS Next needs the **Local Network** permission (System Settings → Privacy & Security → Local Network).
-- **Watching away from home:** VMS Next connects by IP. Use a VPN to your network (for example Tailscale, or WireGuard on the router).
+- **Watching your cameras away from home:** VMS Next connects by IP. Use a VPN to your network (for example Tailscale, or WireGuard on the router).
 - **A camera's recordings are on the NVR:** in **Edit camera → Recordings**, choose **NVR** (or **Memory card and NVR**) and the NVR channel that shows that camera. For ONVIF cameras, just choose the NVR channel.
 - **I changed the cameras on the NVR itself:** right-click the NVR → **Sync channels with NVR…** (or do it in Devices). The app shows what will be added, removed and renamed before applying.
 - **A camera that doesn't send alerts** (like many ONVIF ones): in **Events**, keep **Detect motion on the Mac** turned on.
 - **Moving to another Mac:** the **+** next to the search → **Export cameras…** and, on the other Mac, **Import cameras…**. Passwords are not included in the file.
 
-## Features
+## Video surveillance features
+
+Everything VMS Next does today to help you keep an eye on your cameras from the Mac, screen by screen.
 
 ### Menu and camera list
 - **Side menu** with line icons on every screen. Each camera's **Settings** open from the button next to its name in the list; the app's **Preferences**, from the gear in the right corner at the top of the window. Clicking the logo shows the version.
@@ -185,11 +209,12 @@ The screenshots show the app in Portuguese. The whole interface is also availabl
 - **Typed time**: enter 14:32 and press Return to go straight to it. If there is no recording there, the next clip plays and the app tells you.
 - **Split camera**: the original image, or the two lenses side by side, stacked or one in the corner, each with its own zoom. If you choose a lens in the list, only that one appears.
 - On-screen **image adjustment** only: brightness, contrast, sharpness and saturation, with **Reset**. The photo and the downloaded video don't change.
-- **MP4 download** straight to the folder set in Preferences, with camera, day, time and type in the name (video not recompressed, audio in AAC). Downloaded videos get an **On this Mac** badge, a green ✓ on the timeline and **Show in Finder**.
+- **Download as MP4 or the original** straight to the folder set in Preferences, with camera, day, time and type in the name. **MP4** opens in any program (video not recompressed, audio in AAC); the **original** is the file as the device sends it (.h264 or .h265), and it plays in the app too.
+- **Join into 1 file**: choose two or more videos and make a single one, in time order. If one of them doesn't arrive, nothing comes out half done.
 - **Digital zoom** and **photo of the frame**, whole or just the enlarged part.
 - **One clip after another**: when a clip ends, the next one plays on its own, at the same speed and with the same sound; across a gap with no recording, a notice offers to **continue** at the next clip or the next day.
-- **Files panel** next to the video, with a cover for each video, a filter by type and the download queue; in **Expand**, a table to select several and download them at once.
-- **Queued downloads**, one at a time per device, with percentage, speed and time left. If the connection drops, the app retries on its own and **resumes where it stopped**. **Downloaded** shows only what is already on the Mac, even with the device turned off; a download that stops midway is reported and doesn't become a truncated MP4.
+- **Files panel** next to the video, with a cover for each video, a filter by type and the download queue. A disk marks what is already on the Mac, with the format next to it, and a cloud marks what is only on the device. In **Expand**, a table to select several and download them at once.
+- **Queued downloads**, one at a time per device, with place in the queue, percentage, speed and time left. **▶** plays the finished file in the app, and the magnifier shows it in Finder. If the connection drops, the app retries on its own and **resumes where it stopped**. **Downloaded** shows only what is already on the Mac, even with the device turned off; a download that stops midway is reported and doesn't become a truncated file.
 - **Tag at the exact second**: the tag also marks the point in the video, and the mark on the timeline plays from there.
 - **Watched videos** are kept until the next time the app opens, up to the limit chosen in Preferences; watching again doesn't fetch them from the device.
 - **Preview** when hovering over the timeline and the time bar, using only what is already on the Mac.
@@ -267,6 +292,35 @@ One section at a time, in the list on the side: Appearance, Files, Recording on 
 - Settings are written in *read, change and return* mode: fields the app doesn't know are preserved.
 - Diagnostics and exports never include passwords.
 
+## Frequently asked questions
+
+### What is VMS Next?
+It is video surveillance software (VMS) for the Mac. You can watch cameras live, play back and download recordings, get alerts and configure Xiongmai devices. It is open source, under the MIT license.
+
+### How do I view my iCSee or XMEye cameras on a Mac?
+With the Mac on the same network as the cameras, open **Devices → Search the network**, click **Add…** and enter the device's username and password. The full steps are in [Getting started](#getting-started-see-your-cameras-on-the-mac). VMS Next is not affiliated with those apps.
+
+### Does it work with cameras from other brands?
+Yes, as an ONVIF IP camera viewer: live view, photos and recording on the Mac, plus PTZ and alerts on cameras that support them. Recordings on those cameras' memory cards don't appear in the app. To keep the video, record on the Mac itself or on a Xiongmai NVR added to the app.
+
+### Does it work with my NVR or DVR?
+With Xiongmai NVRs, yes: live channels, recordings, alerts and settings. Recorders from other brands don't work. Xiongmai DVRs have not been tested. If your CCTV system mixes brands, you can add the ONVIF cameras straight to the app, without going through the recorder.
+
+### Does it need the internet or the cloud?
+Your video never goes through the cloud: it travels straight from the camera or NVR to the Mac over the local network. The AI that analyzes alerts also runs on the Mac. The temperature on the Home screen is the part that comes from an online weather service.
+
+### Can I watch my cameras away from home?
+Only through a VPN to your network, such as Tailscale or WireGuard. The app has no remote access of its own.
+
+### What format are recordings downloaded in?
+MP4, which opens in any program, or the device's original file (.h264 or .h265), which also plays in the app. You can join several videos into one file.
+
+### Does it run on Intel Macs, Windows or iPhone?
+No. VMS Next is only for Macs with Apple Silicon and macOS 14 or later.
+
+### Why does macOS show a warning the first time I open the app?
+Because the app is not signed by Apple yet. See [Installing on your Mac](#installing-on-your-mac) for how to open it. You only need to do this once.
+
 ## Roadmap
 
 What is planned (ideas and requests are welcome in *Issues*):
@@ -319,7 +373,7 @@ The project is a Swift Package (`Package.swift`) and also opens directly in Xcod
 | Audio | `Sources/VMSNext/Audio` | G.711 decoding and playback |
 | DVRIP | `Sources/VMSNext/DVRIP` | Xiongmai protocol (port 34567): login, commands, JSON settings and network search (port 34569) |
 | PTZ | `Sources/VMSNext/PTZ` | `OPPTZControl` commands, presets and patrol |
-| Playback | `Sources/VMSNext/Playback` | Search (`OPFileQuery`), media connection, Xiongmai frame parser, player and MP4 download |
+| Playback | `Sources/VMSNext/Playback` | Search (`OPFileQuery`), media connection, Xiongmai frame parser, player, MP4 or original download and video joining |
 | ONVIF | `Sources/VMSNext/ONVIF` | Cameras from other brands: discovery (WS-Discovery), SOAP with WS-Security, profiles, RTSP, PTZ and events |
 | Alarms | `Sources/VMSNext/Alarms` | Alerts (`GUARD` and ONVIF), motion detection on the Mac, notifications, sounds, history and log |
 | Settings | `Sources/VMSNext/Settings` | Settings screens, forms built from the device's capabilities and diagnostics |
@@ -355,4 +409,4 @@ Created by **Wenderson Rodrigues**. Icons and sample images generated with Magni
 
 ## Disclaimer
 
-Independent project, not affiliated with Xiongmai. Made to control your own devices on the local network.
+Independent project, not affiliated with Xiongmai, iCSee, XMEye or ONVIF. Those names belong to their owners and appear here only to identify compatible devices. Made to control your own devices on the local network.

@@ -16,6 +16,26 @@ enum DownloadOrder {
     }
 }
 
+/// O que a lista Arquivos ouve da fila: só avisa quando um estado, a ordem ou a espera pelo vídeo muda. A fila avisa
+/// bem mais, e a lista inteira se redesenharia.
+@MainActor
+final class DownloadPlaces: ObservableObject {
+    private struct Snapshot: Equatable {
+        var slots: [DownloadOrder.Slot] = []
+        /// Equipamentos de onde a tela recebe agora.
+        var held: Set<String> = []
+        /// Grupos que ainda não terminaram: o fim da junção não muda nenhum lugar.
+        var merging: Set<UUID> = []
+    }
+
+    @Published private var snapshot = Snapshot()
+
+    fileprivate func update(_ slots: [DownloadOrder.Slot], held: Set<String>, merging: Set<UUID>) {
+        let new = Snapshot(slots: slots, held: held, merging: merging)
+        if new != snapshot { snapshot = new }
+    }
+}
+
 /// Fila de downloads do app (não da tela): sair de Gravações não cancela nada. Um envio por vez em cada equipamento,
 /// somando vídeos, fotos e o que está aberto na tela.
 @MainActor
@@ -28,22 +48,30 @@ final class DownloadQueue: ObservableObject {
 
     /// O que a fila usa do resto do app (nos testes, tudo falso).
     struct Services {
-        var make: @MainActor (Recording, Camera) -> RecordingDownload = { RecordingDownload(recording: $0, camera: $1) }
+        var make: @MainActor (Recording, Camera, DownloadFormat) -> RecordingDownload = {
+            RecordingDownload(recording: $0, camera: $1, format: $2)
+        }
         var saved: @MainActor () -> DownloadedRecordings = { .shared }
         /// A conta desta câmera foi recusada, aqui ou em outra tela, e a senha não mudou.
         var isRejected: @MainActor (Camera) -> Bool = { DeviceSessions.shared.isRejected($0) }
         var now: @MainActor () -> Date = { SteadyClock.now }
+        var merging = MergeGroup.Services()
         var sleep: @MainActor (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
     }
 
     /// Folga entre fechar uma conexão e abrir a próxima no mesmo equipamento.
     private static let rest: TimeInterval = 2
 
-    /// Na ordem em que entraram.
+    /// O que a lista Downloads mostra, na ordem em que entrou: vídeos sozinhos e grupos.
+    @Published private(set) var entries: [DownloadEntry] = []
+    /// Os vídeos, com as partes de cada grupo, na ordem em que entraram.
     @Published private(set) var jobs: [RecordingDownload] = []
     /// Vídeos e fotos com o estado de cada um; muda também quando um item cai, espera ou volta. É o que as miniaturas
     /// e a medição ouvem para ceder a vez.
     @Published private(set) var turns: [DownloadOrder.Slot] = []
+
+    /// Para a lista Arquivos.
+    let places = DownloadPlaces()
 
     private let services: Services
     private var photos: [PhotoTurn] = []
@@ -79,30 +107,72 @@ final class DownloadQueue: ObservableObject {
     // MARK: - Vídeos
 
     /// Põe os vídeos na fila. Quem já espera ou baixa não entra de novo, e quem falhou é tentado outra vez no mesmo
-    /// item; já baixado por inteiro, só com `again`, que faz outra cópia.
-    func add(_ recordings: [Recording], camera: Camera, again: Bool = false) {
+    /// item; já baixado por inteiro, só com `again`, que faz outra cópia. `format` vale para estes: quem já está na fila
+    /// segue com o dele.
+    func add(_ recordings: [Recording], camera: Camera, format: DownloadFormat, again: Bool = false) {
         guard !closed else { return }
         let saved = services.saved()
-        if !jobs.contains(where: { $0.state.isPending }) { batch = [] }
+        startBatch()
         for recording in recordings where !recording.isPhoto && job(for: recording, camera: camera) == nil {
             let whole = !saved.isPartial(recording, camera: camera) && saved.file(of: recording, camera: camera) != nil
             if whole, !again { continue }
             if !whole, let failed = failedJob(for: recording, camera: camera) {
-                requeue(failed)
+                requeue(failed, as: format)
                 continue
             }
-            let job = services.make(recording, camera)
-            job.onAdvance = { [weak self, id = job.id] in self?.tries[id]?.advanced() }
-            job.onRelease = { [weak self, device = job.device] in self?.released(device) }
-            job.onEnd = { [weak self, weak job] in if let job { self?.ended(job) } }
+            let job = make(recording, camera, format)
+            enter(job)
             batch.insert(job.id)
-            line.append((job.id, job.device))
-            jobs.append(job)
+            entries.append(.job(job))
         }
         step()
     }
 
+    /// Vários vídeos num arquivo só. Um que já está na fila sozinho continua lá; o grupo tem a parte dele.
+    func addMerged(_ recordings: [Recording], camera: Camera, format: DownloadFormat) {
+        let videos = MergeGroup.mergeable(recordings)
+        // O mesmo pedido outra vez, ainda em andamento: um clique repetido.
+        let repeated = groups.contains {
+            $0.state.isPending && $0.format == format && $0.camera.id == camera.id && $0.parts.map(\.recording.id) == videos.map(\.id)
+        }
+        guard !closed, !videos.isEmpty, !repeated else { return }
+        startBatch()
+        let group = MergeGroup(parts: videos.map { make($0, camera, format) }, camera: camera, format: format,
+                               services: services.merging)
+        group.onEnd = { [weak self, weak group] in if let group { self?.ended(group) } }
+        group.parts.forEach(enter)
+        batch.insert(group.id)
+        entries.append(.group(group))
+        _ = group.checkRoom()
+        step()
+    }
+
+    private func startBatch() {
+        if !entries.contains(where: { $0.state.isPending }) { batch = [] }
+    }
+
+    private func make(_ recording: Recording, _ camera: Camera, _ format: DownloadFormat) -> RecordingDownload {
+        let job = services.make(recording, camera, format)
+        job.onAdvance = { [weak self, id = job.id] in self?.tries[id]?.advanced() }
+        job.onRelease = { [weak self, device = job.device] in self?.released(device) }
+        job.onEnd = { [weak self, weak job] in if let job { self?.ended(job) } }
+        return job
+    }
+
+    private func enter(_ job: RecordingDownload) {
+        line.append((job.id, job.device))
+        jobs.append(job)
+    }
+
+    /// Sem uma parte não há arquivo: o grupo inteiro é cancelado.
+    func cancel(_ group: MergeGroup) {
+        group.cancel()
+        drop(group.parts)
+        step()
+    }
+
     func cancel(_ job: RecordingDownload) {
+        if let group = job.group { return cancel(group) }
         due[job.id] = nil
         // O fim só é avisado depois que a conexão fecha; a lista muda já.
         job.cancel()
@@ -112,13 +182,24 @@ final class DownloadQueue: ObservableObject {
     /// "Tentar de novo" e "Tentar agora": o mesmo item, com o que já chegou e a conta zerada. Com a senha ainda
     /// recusada, continua parado e não faz login.
     func retry(_ job: RecordingDownload) {
-        requeue(job)
+        if let group = job.group { requeue(group) } else { requeue(job) }
+        step()
+    }
+
+    /// Só o que falta do grupo.
+    func retry(_ group: MergeGroup) {
+        requeue(group)
         step()
     }
 
     /// Todos os que podem, na ordem da lista.
     func retryAll() {
-        retryable.forEach(requeue)
+        for entry in retryable {
+            switch entry {
+            case let .job(job): requeue(job)
+            case let .group(group): requeue(group)
+            }
+        }
         step()
     }
 
@@ -128,7 +209,21 @@ final class DownloadQueue: ObservableObject {
         return !refused(job)
     }
 
-    var retryable: [RecordingDownload] { jobs.filter(canRetry) }
+    func canRetry(_ group: MergeGroup) -> Bool {
+        guard case .failed = group.state else { return false }
+        return group.canRetryMerge && !group.parts.contains { $0.state != .finished && refused($0) }
+    }
+
+    var retryable: [DownloadEntry] {
+        entries.filter {
+            switch $0 {
+            case let .job(job): canRetry(job)
+            case let .group(group): canRetry(group)
+            }
+        }
+    }
+
+    var groups: [MergeGroup] { entries.compactMap { if case let .group(group) = $0 { group } else { nil } } }
 
     /// Segundos até a próxima tentativa; nil se o item não espera por uma.
     func secondsToRetry(_ job: RecordingDownload) -> Int? {
@@ -148,37 +243,62 @@ final class DownloadQueue: ObservableObject {
         due = [:]
         photos.forEach { $0.task?.cancel() }
         photos = []
+        groups.forEach { $0.cancel() }
         jobs.forEach { $0.cancel() }
     }
 
     func clearFinished() {
-        // Um que falhou ainda guarda o que chegou.
-        let gone = jobs.filter { !$0.state.isPending }
+        // As partes prontas de um grupo que ainda espera ficam: a linha dele não terminou.
+        let gone = entries.filter { !$0.state.isPending }
+        drop(gone.flatMap(\.jobs))
         let ids = Set(gone.map(\.id))
-        gone.forEach { $0.discard() }
-        leaving += gone.filter(\.usesDevice)
-        ids.forEach { tries[$0] = nil }
-        line.removeAll { ids.contains($0.id) }
-        jobs.removeAll { ids.contains($0.id) }
+        entries.removeAll { ids.contains($0.id) }
         step()
     }
 
-    /// O download desta gravação que espera ou está baixando.
+    /// Saem da fila, com o que guardavam: um que falhou ainda tem o que chegou.
+    private func drop(_ gone: [RecordingDownload]) {
+        let ids = Set(gone.map(\.id))
+        gone.forEach { $0.discard() }
+        leaving += gone.filter(\.usesDevice)
+        ids.forEach {
+            tries[$0] = nil
+            due[$0] = nil
+        }
+        line.removeAll { ids.contains($0.id) }
+        jobs.removeAll { ids.contains($0.id) }
+    }
+
+    /// O download desta gravação, sozinho, que espera ou está baixando.
     func job(for recording: Recording, camera: Camera) -> RecordingDownload? {
-        jobs.first { $0.state.isPending && $0.recording.id == recording.id && $0.camera.id == camera.id }
+        jobs.first { $0.group == nil && $0.state.isPending && $0.recording.id == recording.id && $0.camera.id == camera.id }
+    }
+
+    /// A parte desta gravação num grupo que ainda não terminou.
+    func part(for recording: Recording, camera: Camera) -> RecordingDownload? {
+        parts(recording, camera).first { $0.group?.state.isPending == true && ($0.state.isPending || $0.state == .finished) }
+    }
+
+    /// A parte desta gravação que não veio.
+    func failedPart(for recording: Recording, camera: Camera) -> RecordingDownload? {
+        parts(recording, camera).last { if case .failed = $0.state { true } else { false } }
+    }
+
+    private func parts(_ recording: Recording, _ camera: Camera) -> [RecordingDownload] {
+        jobs.filter { $0.group != nil && $0.recording.id == recording.id && $0.camera.id == camera.id }
     }
 
     /// O que falhou nesta mesma gravação (o "Falhou" da tabela). Se ela cresceu ou a conta mudou, o item antigo não serve mais.
     func failedJob(for recording: Recording, camera: Camera) -> RecordingDownload? {
         jobs.last {
-            guard case .failed = $0.state else { return false }
+            guard $0.group == nil, case .failed = $0.state else { return false }
             return $0.recording == recording && $0.camera.id == camera.id && $0.device == DeviceTurns.key(camera)
                 && $0.camera.keychainAccount == camera.keychainAccount
         }
     }
 
     /// A leva atual, para o resumo "Baixando 1 de 5".
-    var currentBatch: [RecordingDownload] { jobs.filter { batch.contains($0.id) } }
+    var currentBatch: [DownloadEntry] { entries.filter { batch.contains($0.id) } }
 
     func position(of job: RecordingDownload) -> Int? {
         DownloadOrder.position(of: job.id, in: turns)
@@ -334,6 +454,12 @@ final class DownloadQueue: ObservableObject {
         step()
     }
 
+    /// O arquivo junto ficou pronto, e as partes não servem mais; numa falha, elas esperam o "Tentar de novo".
+    private func ended(_ group: MergeGroup) {
+        if group.state == .finished { drop(group.parts) }
+        step()
+    }
+
     /// Sem resposta depois de todas as tentativas: ele e os que esperavam o mesmo equipamento param.
     private func giveUp(_ job: RecordingDownload, _ failure: DownloadFailure) {
         job.giveUp(.connection(failure.text))
@@ -345,13 +471,23 @@ final class DownloadQueue: ObservableObject {
         }
     }
 
-    private func requeue(_ job: RecordingDownload) {
+    private func requeue(_ job: RecordingDownload, as format: DownloadFormat? = nil) {
         // Quem espera para tentar já segurava a vez: continua à frente.
         if case .retrying = job.state { moveToFront(job.id, job.device) }
-        guard !closed, job.requeue() else { return }
+        guard !closed, job.requeue(as: format) else { return }
         due[job.id] = nil
         tries[job.id] = nil
         batch.insert(job.id)
+    }
+
+    /// Só as partes que faltam voltam para a fila; sem espaço, nenhuma.
+    private func requeue(_ group: MergeGroup) {
+        guard !closed, canRetry(group) || group.state.isPending else { return }
+        group.retryMerge()
+        if case .failed = group.state, !group.checkRoom() { return }
+        group.parts.forEach { requeue($0) }
+        batch.insert(group.id)
+        group.update()
     }
 
     private func moveToFront(_ id: UUID, _ device: String) {
@@ -389,8 +525,11 @@ final class DownloadQueue: ObservableObject {
     }
 
     private func publish() {
+        groups.forEach { $0.update() }
         let slots = slots()
         if slots != turns { turns = slots }
+        places.update(slots, held: Set(slots.filter { $0.state == .waiting && isPlaying($0.device) }.map(\.device)),
+                      merging: Set(groups.filter(\.state.isPending).map(\.id)))
     }
 
     private func slots() -> [DownloadOrder.Slot] {

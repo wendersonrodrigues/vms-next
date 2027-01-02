@@ -162,10 +162,13 @@ final class RecordingPreviews: ObservableObject {
         savedTimes: { DownloadedRecordings.shared.items[$0]?.times })
 
     private static let remember = 60
+    /// Até onde o último quadro-chave de um original ainda vale.
+    private static let lastGOP: TimeInterval = 10
 
     private let store: CoverStore
     private let cache: PlaybackCache
-    /// Onde o MP4 baixado está, pela chave; sem olhar o disco.
+    private let originals: OriginalFiles
+    /// Onde o vídeo baixado está, pela chave; sem olhar o disco.
     private let savedPath: (String) -> String?
     private let savedTimes: (String) -> RecordingTimeMap?
     private let covers: NSCache<NSString, NSImage> = {
@@ -184,8 +187,9 @@ final class RecordingPreviews: ObservableObject {
     private var frames: [String: NSImage] = [:]
     private var order: [String] = []
 
-    init(store: CoverStore, cache: PlaybackCache, savedPath: @escaping (String) -> String?,
-         savedTimes: @escaping (String) -> RecordingTimeMap? = { _ in nil }) {
+    init(store: CoverStore, cache: PlaybackCache, originals: OriginalFiles? = nil,
+         savedPath: @escaping (String) -> String?, savedTimes: @escaping (String) -> RecordingTimeMap? = { _ in nil }) {
+        self.originals = originals ?? .shared
         self.store = store
         self.cache = cache
         self.savedPath = savedPath
@@ -273,7 +277,7 @@ final class RecordingPreviews: ObservableObject {
                 if let data = store.data(key) { return KeyframeImage.image(fromJPEG: data) }
                 guard let path else { return nil }
                 await slots.take()
-                let jpeg = await Self.frame(ofFile: path, at: 0).flatMap { KeyframeImage.jpeg(from: $0) }
+                let jpeg = await Self.cover(ofFile: path)
                 await slots.give()
                 guard let jpeg else { return nil }
                 store.save(jpeg, key: key)
@@ -307,7 +311,7 @@ final class RecordingPreviews: ObservableObject {
         return frames[frameKey(recording, camera, date)].map { .frame($0) }
     }
 
-    /// MP4 baixado, cache do vídeo assistido ou a capa; nil = nenhum.
+    /// Vídeo baixado, cache do vídeo assistido ou a capa; nil = nenhum.
     func preview(of recording: Recording, camera: Camera, at date: Date) async -> Picture? {
         guard !recording.isPhoto else { return nil }
         if let known = remembered(recording, camera: camera, at: date) { return known }
@@ -315,18 +319,18 @@ final class RecordingPreviews: ObservableObject {
         let second = frameKey(recording, camera, date)
         let offset = offset(of: date, in: recording)
         var found: CGImage?
-        if let path = savedPath(key) {
+        let time = recording.begin.addingTimeInterval(offset)
+        if let path = savedPath(key), OriginalFile.isOriginal(URL(fileURLWithPath: path)) {
+            // Baixado enquanto ainda gravava, o arquivo acaba antes do ponto.
+            if let segment = await originals.segment(URL(fileURLWithPath: path), recordingEnd: recording.end),
+               let last = segment.lastTime, time <= last.addingTimeInterval(Self.lastGOP) {
+                found = await Self.keyframe(of: segment, at: time)
+            }
+        } else if let path = savedPath(key) {
             found = await Self.frame(ofFile: path, at: savedTimes(key)?.file(at: offset) ?? offset)
         }
         if found == nil, !Task.isCancelled {
-            let time = recording.begin.addingTimeInterval(offset)
-            if let segment = cache.peek(key, covering: time) {
-                found = await Task.detached(priority: .userInitiated) { () -> CGImage? in
-                    guard let data = segment.keyframe(at: time), let sample = KeyframeImage.sample(from: data),
-                          let jpeg = await KeyframeImage.jpeg(from: sample) else { return nil }
-                    return KeyframeImage.image(fromJPEG: jpeg)
-                }.value
-            }
+            if let segment = cache.peek(key, covering: time) { found = await Self.keyframe(of: segment, at: time) }
         }
         if Task.isCancelled { return nil }
         if let found {
@@ -348,6 +352,23 @@ final class RecordingPreviews: ObservableObject {
 
     private func frameKey(_ recording: Recording, _ camera: Camera, _ date: Date) -> String {
         "\(PlaybackCache.key(recording, camera))@\(Int(offset(of: date, in: recording)))"
+    }
+
+    /// O quadro-chave do ponto, reduzido e decodificado.
+    nonisolated private static func keyframe(of segment: CachedSegment, at time: Date) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let data = segment.keyframe(at: time), let sample = KeyframeImage.sample(from: data),
+                  let jpeg = await KeyframeImage.jpeg(from: sample) else { return nil }
+            return KeyframeImage.image(fromJPEG: jpeg)
+        }.value
+    }
+
+    /// O primeiro quadro do vídeo baixado, em JPEG.
+    nonisolated private static func cover(ofFile path: String) async -> Data? {
+        let url = URL(fileURLWithPath: path)
+        guard OriginalFile.isOriginal(url) else { return await frame(ofFile: path, at: 0).flatMap { KeyframeImage.jpeg(from: $0) } }
+        guard let data = OriginalFile.firstKeyframe(of: url), let sample = KeyframeImage.sample(from: data) else { return nil }
+        return await KeyframeImage.jpeg(from: sample)
     }
 
     /// Quadro do MP4; nil se o arquivo não abre ou acaba antes do ponto (baixado enquanto ainda gravava).

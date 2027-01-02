@@ -109,7 +109,8 @@ final class RecordingBrowser: ObservableObject {
     /// Põe a gravação na fila de downloads (ou baixa a foto em JPEG) para a pasta de downloads das Preferências, com a câmera,
     /// o dia, o horário e o tipo no nome. Já baixada por inteiro, mostra o arquivo no Finder; `again` baixa outra cópia.
     /// Uma gravação baixada enquanto ainda gravava (o arquivo cresceu depois) é baixada de novo sem perguntar.
-    func download(_ recording: Recording, camera: Camera, again: Bool = false) {
+    /// `format` nil = o escolhido nas Gravações.
+    func download(_ recording: Recording, camera: Camera, again: Bool = false, format: DownloadFormat? = nil) {
         let saved = DownloadedRecordings.shared
         if !again, !saved.isPartial(recording, camera: camera), let existing = saved.file(of: recording, camera: camera) {
             NSWorkspace.shared.activateFileViewerSelecting([existing])
@@ -119,7 +120,7 @@ final class RecordingBrowser: ObservableObject {
             downloadPhotos([recording], camera: camera)
             return
         }
-        DownloadQueue.shared.add([recording], camera: camera, again: again)
+        DownloadQueue.shared.add([recording], camera: camera, format: format ?? AppPreferences.shared.recordingFormat, again: again)
     }
 
     // MARK: - Fotos

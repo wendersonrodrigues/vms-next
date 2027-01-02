@@ -81,7 +81,7 @@ struct DownloadQueueTests {
         #expect(row(.waiting, position: 2).text == "Na fila, 2º")
         let video = row(.waiting, position: 1, video: true)
         #expect(video.text == "Espera o vídeo que está tocando" && video.actions == [.cancel])
-        #expect(row(.finished).actions == [.showInFinder])
+        #expect(row(.finished).actions == [.play, .showInFinder])
         #expect(row(.cancelled).actions.isEmpty)
 
         // Embaixo da linha do tempo, o botão só com nada mais na fila.
@@ -109,7 +109,7 @@ struct DownloadQueueTests {
 
 /// Equipamento de mentira: pede a sessão de verdade (`DeviceSessions`, com login falso) e fica aberto até o teste decidir.
 @MainActor
-private final class FakeFetch: RecordingFetching {
+final class QueueFetch: RecordingFetching {
     let recording: Recording
     let camera: Camera
     private let bench: QueueBench
@@ -166,10 +166,16 @@ private final class FakeFetch: RecordingFetching {
     }
 
     func fail(_ error: Error) { onEnd?(error) }
+
+    /// Chegou até o fim.
+    func finish() {
+        gate.close(.ended, recordingEnd: recording.end)
+        onEnd?(nil)
+    }
 }
 
 @MainActor
-private final class QueueBench {
+final class QueueBench {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("vmsnext-fila-\(UUID().uuidString)", isDirectory: true)
     let a = Camera(name: "A", host: "192.0.2.1")
     let b = Camera(name: "B", host: "192.0.2.2")
@@ -177,10 +183,19 @@ private final class QueueBench {
     var sleeps = 0
     var slowStop = false
     var watched: Set<Recording.ID> = []
+    /// Gravações marcadas como "No Mac".
+    private(set) var marked: [Recording.ID] = []
+    var hasRoom = true
+    /// Bytes das partes e do arquivo, a cada conferência de espaço.
+    private(set) var roomAsked: [(parts: Int, file: Int)] = []
+    /// A pasta de downloads.
+    var output: URL { root.appendingPathComponent("baixados", isDirectory: true) }
+    /// O que as partes guardam enquanto esperam.
+    var partFiles: [String] { (try? FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("partes").path)) ?? [] }
     /// Contas ("usuário@endereço") com a senha errada.
     var wrong: Set<String> = []
     private(set) var logins: [String] = []
-    private(set) var fetches: [FakeFetch] = []
+    private(set) var fetches: [QueueFetch] = []
     /// Envios abertos em cada equipamento, e o máximo ao mesmo tempo.
     private var open: [String: Int] = [:]
     private(set) var most = 0
@@ -198,7 +213,7 @@ private final class QueueBench {
             return DVRIPClient(host: camera.host, port: camera.dvripPort)
         })
         var services = DownloadQueue.Services()
-        services.make = { [self] in make($0, $1) }
+        services.make = { [self] in make($0, $1, $2) }
         services.saved = { [saved] in saved }
         services.isRejected = { [sessions] in sessions!.isRejected($0) }
         services.now = { [self] in now }
@@ -206,6 +221,12 @@ private final class QueueBench {
             guard let until = self?.now.addingTimeInterval(seconds) else { return }
             self?.sleeps += 1
             while !Task.isCancelled, let now = self?.now, now < until { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        services.merging.destination = { [root] in root.appendingPathComponent("baixados", isDirectory: true) }
+        services.merging.log = { _, _ in }
+        services.merging.hasRoom = { [self] parts, file in
+            roomAsked.append((parts, file))
+            return hasRoom
         }
         queue = DownloadQueue(services: services)
         sessions.onAccept = { [weak queue] _ in queue?.passwordChanged() }
@@ -217,17 +238,17 @@ private final class QueueBench {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func make(_ recording: Recording, _ camera: Camera) -> RecordingDownload {
+    private func make(_ recording: Recording, _ camera: Camera, _ format: DownloadFormat) -> RecordingDownload {
         var services = RecordingDownload.Services()
         services.watched = { [self] recording, _ in watched.contains(recording.id) ? whole() : nil }
         services.destination = { [root] in root.appendingPathComponent("baixados", isDirectory: true) }
-        services.mark = { _, _, _, _ in }
+        services.mark = { [self] recording, _, _, _, _ in marked.append(recording.id) }
         services.log = { _, _ in }
         services.now = { [self] in now.timeIntervalSince1970 }
         services.checkEvery = .seconds(60)
-        return RecordingDownload(recording: recording, camera: camera, folder: root.appendingPathComponent("partes", isDirectory: true),
+        return RecordingDownload(recording: recording, camera: camera, format: format, folder: root.appendingPathComponent("partes", isDirectory: true),
                                  makeFetch: { [self] recording, camera, segment in
-                                     let fetch = FakeFetch(recording: recording, camera: camera, segment: segment, bench: self)
+                                     let fetch = QueueFetch(recording: recording, camera: camera, segment: segment, bench: self)
                                      fetches.append(fetch)
                                      return fetch
                                  }, services: services)
@@ -248,9 +269,9 @@ private final class QueueBench {
 
     /// Põe na fila e devolve os itens novos.
     @discardableResult
-    func add(_ count: Int, _ camera: Camera, from first: Int = 0) -> [RecordingDownload] {
+    func add(_ count: Int, _ camera: Camera, from first: Int = 0, format: DownloadFormat = .mp4) -> [RecordingDownload] {
         let before = queue.jobs.count
-        queue.add((first ..< first + count).map { video($0) }, camera: camera)
+        queue.add((first ..< first + count).map { video($0) }, camera: camera, format: format)
         return Array(queue.jobs[before...])
     }
 
@@ -259,7 +280,7 @@ private final class QueueBench {
     }
 
     /// O último pedido, já com a sessão aberta.
-    func opened(_ count: Int, at place: SourceLocation = #_sourceLocation) async throws -> FakeFetch {
+    func opened(_ count: Int, at place: SourceLocation = #_sourceLocation) async throws -> QueueFetch {
         try await wait(at: place) { self.fetches.count == count && self.fetches[count - 1].opened }
         return fetches[count - 1]
     }
@@ -316,6 +337,41 @@ private final class FakePhoto {
 
 @MainActor
 struct DownloadTurnTests {
+    // MARK: - Formato
+
+    /// Trocar o formato vale para os pedidos seguintes.
+    @Test func queuedKeepsItsFormat() async throws {
+        let bench = QueueBench()
+        defer { bench.close() }
+        bench.add(2, bench.a)
+        _ = try await bench.opened(1)
+        bench.add(1, bench.a, from: 2, format: .original)
+        #expect(bench.queue.jobs.map(\.format) == [.mp4, .mp4, .original])
+        // Pedir outra vez um que já espera não muda o dele.
+        bench.queue.add([bench.video(1)], camera: bench.a, format: .original)
+        #expect(bench.queue.jobs.map(\.format) == [.mp4, .mp4, .original])
+        let second = FileRequest(bench.video(2), camera: bench.a, queue: bench.queue).situation(saved: false, partial: false)
+        #expect(second.text == "Na fila, 2º · Original")
+    }
+
+    /// "Tentar de novo" é o mesmo pedido; um pedido novo do que falhou já vale no formato de agora.
+    @Test func failedTakesTheNewFormatOnlyWhenAskedAgain() async throws {
+        let bench = QueueBench()
+        defer { bench.close() }
+        let job = bench.add(1, bench.a)[0]
+        try await bench.opened(1).fail(DVRIPError.unsupported)
+        try await bench.wait { !job.state.isPending }
+        bench.queue.retry(job)
+        #expect(job.format == .mp4)
+        await bench.advance(3)
+        try await bench.opened(2).fail(DVRIPError.unsupported)
+        try await bench.wait { !job.state.isPending }
+        bench.queue.add([bench.video(0)], camera: bench.a, format: .original)
+        #expect(bench.queue.jobs.count == 1)
+        #expect(job.format == .original)
+        #expect(job.state.isPending)
+    }
+
     // MARK: - Uma vez por equipamento
 
     @Test func nvrChannelsShareTheTurn() async throws {
@@ -415,7 +471,7 @@ struct DownloadTurnTests {
         let photo = FakePhoto()
         photo.add(bench, bench.a)
         try await bench.wait { bench.fetches.count == 2 }
-        func last() -> FakeFetch { bench.fetches.last { $0.camera == bench.a }! }
+        func last() -> QueueFetch { bench.fetches.last { $0.camera == bench.a }! }
         for (index, wait) in DownloadRetry.waits.enumerated() {
             last().fail(DVRIPError.connection("x"))
             try await bench.wait { jobs[0].state == .retrying(attempt: index + 1) }
@@ -520,7 +576,7 @@ struct DownloadTurnTests {
         #expect(bench.queue.retryable.isEmpty)
         bench.queue.retry(jobs[1])
         bench.queue.retryAll()
-        bench.queue.add([bench.video(0), bench.video(9)], camera: bench.a)
+        bench.queue.add([bench.video(0), bench.video(9)], camera: bench.a, format: .mp4)
         await bench.advance(1000)
         #expect(bench.queue.jobs.count == 4)
         #expect(bench.queue.jobs.allSatisfy { $0.state == .failed(.password) })
@@ -779,7 +835,7 @@ struct DownloadTurnTests {
         try await bench.opened(1).fail(DVRIPError.device(1))
         try await bench.wait { !job.state.isPending }
         await bench.advance(2)
-        bench.queue.add([bench.video(0)], camera: bench.a)
+        bench.queue.add([bench.video(0)], camera: bench.a, format: .mp4)
         #expect(bench.queue.jobs.count == 1)
         #expect(job.state == .running)
 
@@ -789,10 +845,10 @@ struct DownloadTurnTests {
         let file = bench.root.appendingPathComponent("ja.mp4")
         try Data([1]).write(to: file)
         bench.saved.mark(bench.video(0), camera: bench.a, url: file)
-        bench.queue.add([bench.video(0)], camera: bench.a)
+        bench.queue.add([bench.video(0)], camera: bench.a, format: .mp4)
         #expect(bench.queue.jobs.count == 1)
         #expect(!job.state.isPending)
-        bench.queue.add([bench.video(0)], camera: bench.a, again: true)
+        bench.queue.add([bench.video(0)], camera: bench.a, format: .mp4, again: true)
         #expect(bench.queue.jobs.count == 2)
     }
 

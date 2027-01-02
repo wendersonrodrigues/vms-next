@@ -6,8 +6,11 @@ struct PlayerBarDownload {
     let isDownloaded: Bool
     /// Baixado enquanto ainda gravava: o Baixar volta a baixar.
     let isPartial: Bool
-    /// Baixar; já baixado, mostra no Finder (again = outra cópia).
-    let action: (_ again: Bool) -> Void
+    let isPhoto: Bool
+    /// Baixar; já baixado, mostra no Finder.
+    let action: () -> Void
+    /// Baixar outra cópia.
+    let again: (DownloadFormat?) -> Void
 }
 
 /// Os botões anterior e próximo.
@@ -85,7 +88,7 @@ struct PlayerBar: View {
         .background(Theme.surface)
         // ⌘D num botão só, fora das duas formas: vale também quando o botão visível é um menu.
         .background {
-            Button("Baixar") { download.action(false) }
+            Button("Baixar") { download.action() }
                 .keyboardShortcut("d")
                 .disabled(!download.isAvailable)
                 .opacity(0)
@@ -260,8 +263,8 @@ struct PlayerBar: View {
         if download.isDownloaded {
             let help = String(localized: "Já baixado: mostrar no Finder ou baixar de novo")
             Menu {
-                Button("Mostrar no Finder") { download.action(false) }
-                Button("Baixar de novo") { download.action(true) }
+                Button("Mostrar no Finder") { download.action() }
+                DownloadAgainButtons(isPhoto: download.isPhoto, action: download.again)
             } label: {
                 BarButtonLabel(icon: "checkmark.circle")
             }
@@ -272,7 +275,7 @@ struct PlayerBar: View {
             BarButton(icon: "arrow.down.circle",
                       help: download.isPartial ? String(localized: "Foi baixada enquanto ainda gravava; baixar de novo com o trecho todo (⌘D)")
                           : String(localized: "Baixar esta gravação na pasta das Preferências (⌘D)")) {
-                download.action(false)
+                download.action()
             }
             .disabled(!download.isAvailable)
         }

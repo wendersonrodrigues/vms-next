@@ -51,6 +51,20 @@ enum FakeStream {
     }
 }
 
+extension Data {
+    /// Troca o primeiro byte de cada quadro-chave (o tipo do NAL).
+    func replacing(_ old: UInt8, with new: UInt8) -> Data {
+        var bytes = [UInt8](self)
+        for i in 4 ..< Swift.max(bytes.count, 4) where bytes[i] == old && bytes[i - 4 ..< i] == [0, 0, 0, 1] { bytes[i] = new }
+        return Data(bytes)
+    }
+}
+
+extension FakeStream {
+    /// O mesmo fluxo com cara de H.265 (VPS no lugar do SPS).
+    static func h265(_ data: Data) -> Data { data.replacing(0x67, with: 0x40) }
+}
+
 /// Erro de uma busca falsa, com o texto que o teste quer ver.
 struct FetchFailure: LocalizedError {
     let errorDescription: String?
@@ -60,13 +74,15 @@ struct FetchFailure: LocalizedError {
 extension FakeStream {
     /// Fluxo com H.264 de verdade (320×240, 15 quadros por segundo, um quadro-chave por segundo).
     @MainActor
-    static func video(in folder: URL, seconds: Int) async throws -> Data {
-        let width = 320, height = 240, fps = 15
+    static func video(in folder: URL, from: Int = 0, seconds: Int, width: Int = 320, height: Int = 240,
+                      profile: String = AVVideoProfileLevelH264HighAutoLevel) async throws -> Data {
+        let fps = 15
         let url = folder.appendingPathComponent("fonte-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalKey: fps, AVVideoAllowFrameReorderingKey: false],
+            AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalKey: fps, AVVideoAllowFrameReorderingKey: false,
+                                              AVVideoProfileLevelKey: profile],
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -87,12 +103,12 @@ extension FakeStream {
         }
         input.markAsFinished()
         await writer.finishWriting()
-        return try await annexB(of: url)
+        return try await annexB(of: url, from: from)
     }
 
     /// Os quadros do MP4 nos blocos da Xiongmai (Annex-B, com SPS e PPS em cada quadro-chave).
     @MainActor
-    private static func annexB(of url: URL) async throws -> Data {
+    private static func annexB(of url: URL, from: Int) async throws -> Data {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw CocoaError(.fileReadUnknown) }
         let reader = try AVAssetReader(asset: asset)
@@ -129,7 +145,7 @@ extension FakeStream {
             let length = [0, 8, 16, 24].map { UInt8(body.count >> $0 & 0xFF) }
             if isKey {
                 // Data e tamanho no cabeçalho de 16 bytes.
-                var header = [UInt8](key(time(keys)).prefix(12))
+                var header = [UInt8](key(time(from + keys)).prefix(12))
                 header[5] = 15
                 data += Data(header + length + body)
                 keys += 1
@@ -138,5 +154,24 @@ extension FakeStream {
             }
         }
         return data
+    }
+}
+
+extension FakeStream {
+    /// Põe som (um zumbido alto, em lei A) em cada quadro-chave de um fluxo de um quadro-chave por segundo.
+    static func withSound(_ stream: Data) -> Data {
+        var index = CacheIndex()
+        index.scan(stream)
+        let tone = Data((0 ..< 1600).map { $0 / 8 % 2 == 0 ? 0x2A : 0xAA })
+        let block = Data([0, 0, 1, 0xFA, 0x0E, 2, UInt8(tone.count & 0xFF), UInt8(tone.count >> 8)]) + tone
+        var data = Data()
+        var from = 0
+        for key in index.keys {
+            let end = key.offset + 16 + key.length
+            data += stream[from ..< end]
+            for _ in 0 ..< 5 { data += block }
+            from = end
+        }
+        return data + stream[from...]
     }
 }

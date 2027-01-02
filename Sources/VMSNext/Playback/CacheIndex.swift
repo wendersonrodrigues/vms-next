@@ -12,6 +12,8 @@ struct CacheIndex {
 
     private(set) var keys: [Key] = []
     private(set) var bytes = 0
+    /// Passou algum bloco de áudio.
+    private(set) var hasAudio = false
     private var head: [UInt8] = []
     private var skip = 0
     /// Quadro-chave que ainda não chegou inteiro: só vira chave quando chegar.
@@ -75,6 +77,7 @@ struct CacheIndex {
             skip = le32(4)
         case 0xFA, 0xF9:
             skip = Int(head[6]) | Int(head[7]) << 8
+            if head[3] == 0xFA, skip > 0 { hasAudio = true }
         default:
             head.removeFirst(4)
             return

@@ -77,6 +77,7 @@ private final class Bench {
     var now: TimeInterval = 1000
     var checkEvery = Duration.seconds(60)
     var marked: [(url: URL, times: RecordingTimeMap)] = []
+    var formats: [DownloadFormat] = []
     var ends = 0
     var advances = 0
 
@@ -88,15 +89,18 @@ private final class Bench {
     var last: FakeFetch { fetches[fetches.count - 1] }
 
     /// O download segura a bancada: um aviso atrasado ainda a encontra.
-    func job(_ recording: Recording) -> RecordingDownload {
+    func job(_ recording: Recording, format: DownloadFormat = .mp4) -> RecordingDownload {
         var services = RecordingDownload.Services()
         services.watched = { [self] _, _ in watched }
         services.destination = { [self] in downloads }
-        services.mark = { [self] _, _, url, times in marked.append((url, times)) }
+        services.mark = { [self] _, _, url, times, format in
+            marked.append((url, times))
+            formats.append(format)
+        }
         services.log = { _, _ in }
         services.now = { [self] in now }
         services.checkEvery = checkEvery
-        let job = RecordingDownload(recording: recording, camera: camera, folder: parts, makeFetch: { [self] recording, _, segment in
+        let job = RecordingDownload(recording: recording, camera: camera, format: format, folder: parts, makeFetch: { [self] recording, _, segment in
             let fetch = FakeFetch(recording: recording, segment: segment)
             fetch.slowStop = slowStop
             fetches.append(fetch)
@@ -145,6 +149,59 @@ private func isFailed(_ state: RecordingDownload.State) -> Bool { if case .faile
 
 @MainActor
 struct RecordingDownloadTests {
+    // MARK: - Original
+
+    /// O arquivo é igual ao que o equipamento mandou, também com uma queda no meio.
+    @Test func originalIsByteForByte() async throws {
+        let bench = Bench()
+        let whole = FakeStream.gops(0, 40)
+        let job = bench.job(recording(40), format: .original)
+        let first = try await bench.start(job)
+        first.deliver(FakeStream.gops(0, 23))
+        first.end(DVRIPError.closed)
+        try await wait { job.state == .failed(.cut) }
+        let second = try await bench.start(job)
+        for piece in FakeStream.split(FakeStream.gops(17, 40), every: 50) { second.deliver(piece) }
+        second.end(nil)
+        try await wait { job.state == .finished }
+
+        let url = try #require(job.url)
+        #expect(url.lastPathComponent == "\(job.title).h264")
+        #expect(try Data(contentsOf: url) == whole)
+        #expect(bench.formats == [.original])
+        #expect(bench.files.isEmpty)
+        // Nada escondido sobra na pasta.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: bench.downloads.path) == [url.lastPathComponent])
+    }
+
+    /// Já assistido: sai do cache, sem o equipamento, e o cache continua inteiro.
+    @Test func watchedVideoBecomesOriginal() async throws {
+        let bench = Bench()
+        let whole = FakeStream.h265(FakeStream.gops(0, 20))
+        let watched = try bench.segment(whole, end: 20)
+        bench.watched = watched
+        let job = bench.job(recording(20), format: .original)
+        job.start()
+        try await wait { job.state == .finished }
+        #expect(bench.fetches.isEmpty)
+        let url = try #require(job.url)
+        #expect(url.pathExtension == "h265")
+        #expect(try Data(contentsOf: url) == whole)
+        #expect(watched.read(at: 0, count: 1_000_000) == whole)
+        #expect(FileManager.default.fileExists(atPath: watched.url.path))
+    }
+
+    /// Sem saber o que é o vídeo, nenhuma extensão é inventada.
+    @Test func unknownCodecIsRefused() async throws {
+        let bench = Bench()
+        bench.watched = try bench.segment(FakeStream.gops(0, 5).replacing(0x67, with: 0x01), end: 5)
+        let job = bench.job(recording(5), format: .original)
+        job.start()
+        try await wait { isFailed(job.state) }
+        guard case .failed(.refused) = job.state else { Issue.record("falhou por outro motivo: \(job.state)"); return }
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: bench.downloads.path)) ?? [] == [])
+    }
+
     @Test func resumesFromLastKey() async throws {
         let bench = Bench()
         let whole = FakeStream.gops(0, 40)
@@ -319,6 +376,9 @@ struct RecordingDownloadTests {
         #expect(job.speed == nil)
         #expect(bench.files.isEmpty)
         #expect(bench.marked.first?.url == url)
+        #expect(job.playable?.url == url)
+        #expect(job.playable?.recording == job.recording)
+        #expect(job.playable?.isMerged == false)
 
         bench.watched = try bench.segment(stream, end: 20)
         let whole = bench.job(recording(20))

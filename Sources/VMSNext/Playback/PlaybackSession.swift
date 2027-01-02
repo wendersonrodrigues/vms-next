@@ -64,6 +64,10 @@ final class PlaybackSession: ObservableObject {
     private let traced: Bool
 
     private(set) var camera: Camera?
+    /// O original baixado que está tocando, no lugar do cache e do equipamento.
+    private(set) var original: CachedSegment?
+    /// O original parou de responder (o disco saiu, o arquivo mudou): quem escolhe a origem segue no equipamento.
+    var onOriginalFailed: (() -> Void)?
     /// O primeiro quadro mostrado depois de abrir ou saltar (um quadro-chave): vira a capa do vídeo.
     var onFirstFrame: ((CMSampleBuffer, Recording, Camera) -> Void)?
     /// Salto cuja busca, se terminar sem nenhum quadro-chave, é repetida um pouco antes (uma vez só).
@@ -192,7 +196,10 @@ final class PlaybackSession: ObservableObject {
     }
 
     /// `paused`: só mostra a imagem do ponto, sem tocar.
-    func play(_ recording: Recording, camera: Camera, from start: Date? = nil, paused: Bool = false) async {
+    /// `original`: toca este arquivo baixado, sem pedir nada ao equipamento.
+    func play(_ recording: Recording, camera: Camera, from start: Date? = nil, paused: Bool = false,
+              original: CachedSegment? = nil) async {
+        self.original = original
         stalls = 0
         stallPoint = nil
         await open(recording, camera: camera, from: start, paused: paused)
@@ -202,7 +209,7 @@ final class PlaybackSession: ObservableObject {
         requests += 1
         let key = PlaybackCache.key(recording, camera)
         let at = start ?? recording.begin
-        var found = cache.segment(key, covering: at)
+        var found = original ?? cache.segment(key, covering: at)
         // O arquivo começa um pouco depois do horário do nome: pedir o início vale o trecho inteiro.
         if found == nil, let whole = cache.complete(key, recording: recording), let first = whole.firstTime, at < first {
             found = whole
@@ -236,7 +243,7 @@ final class PlaybackSession: ObservableObject {
         var resumeFrom: Date?
         if !keep, let segment = found {
             // Só vale como inteiro se vai até o fim atual: a gravação de hoje cresce.
-            let complete = segment.recordingEnd.map { recording.end.timeIntervalSince($0) <= 2 } == true
+            let complete = segment.isOriginal || segment.recordingEnd.map { recording.end.timeIntervalSince($0) <= 2 } == true
             if segment.state == .receiving {
                 // Outra janela está gravando nele.
                 cached = nil
@@ -306,7 +313,7 @@ final class PlaybackSession: ObservableObject {
         let request = requests
         Task {
             guard request == requests else { return }
-            await play(recording, camera: camera, from: target, paused: paused)
+            await play(recording, camera: camera, from: target, paused: paused, original: original)
         }
     }
 
@@ -355,6 +362,7 @@ final class PlaybackSession: ObservableObject {
         stopFetch()
         reset(keepImage: keepImage)
         cache.pin(nil)
+        original = nil
         status = .idle
     }
 
@@ -632,7 +640,11 @@ final class PlaybackSession: ObservableObject {
         }
         // A busca viva ainda alimenta o trecho (numa retomada, ele só volta a receber depois de emendar).
         if writing === segment, fetch != nil, !fetchEnded { return }
-        if reader.atEnd { streamDidEnd() }
+        if reader.atEnd {
+            streamDidEnd()
+        } else if segment.isOriginal {
+            onOriginalFailed?()
+        }
     }
 
     // MARK: - Recebimento e exibição

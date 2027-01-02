@@ -865,8 +865,8 @@ struct CachePlaybackTests {
         #expect(bench.fetches.isEmpty)
 
         let url = bench.root.appendingPathComponent("saida.mp4")
-        let export = CacheExport(segment: segment, url: url, begin: FakeStream.time(0))
-        let error: String? = await withCheckedContinuation { done in
+        let export = CacheExport(segments: [segment], url: url, begin: FakeStream.time(0))
+        let error: DownloadFailure? = await withCheckedContinuation { done in
             export.start(progress: { _ in }, completion: { done.resume(returning: $0) })
         }
         #expect(error == nil)

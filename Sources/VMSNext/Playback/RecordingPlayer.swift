@@ -1,13 +1,17 @@
 import AVFoundation
 import Combine
 
-/// A única interface de reprodução da tela de Gravações. Toca a cópia salva no Mac (`LocalPlayback`), quando ela
-/// serve, ou direto do equipamento (`PlaybackSession`); as duas mostram na mesma superfície.
+/// A única interface de reprodução da tela de Gravações. Toca a cópia salva no Mac, quando ela serve, ou direto do
+/// equipamento (`PlaybackSession`); as duas mostram na mesma superfície. A cópia em MP4 toca no `LocalPlayback`; a
+/// original, no próprio `PlaybackSession`, como um vídeo já inteiro no cache.
 @MainActor
 final class RecordingPlayer: ObservableObject {
     private let surface: VideoSurface
     private let session: PlaybackSession
     private let local: LocalPlayback
+    private let downloaded: DownloadedRecordings
+    private let cache: PlaybackCache
+    private let originals: OriginalFiles
     private var forwarding: Set<AnyCancellable> = []
     /// Qual origem está em uso. Só ela recebe comandos, e só ela pode limpar a imagem.
     @Published private(set) var isLocal = false { didSet { if isLocal != oldValue { refreshProgress(); deviceMayChange() } } }
@@ -17,6 +21,8 @@ final class RecordingPlayer: ObservableObject {
     private var generation = 0
     /// Lendo a duração do MP4, antes de escolher a origem.
     private var opening = false
+    /// O arquivo pedido pela lista Downloads; nil = a cópia marcada, o cache ou o equipamento.
+    private var file: PlayableFile?
     /// Identifica o player no AudioFocus (só um som por vez no app), igual nas duas origens.
     let audioID = UUID()
     /// Primeiro quadro que chegou do equipamento (ou do cache), para a capa.
@@ -32,8 +38,12 @@ final class RecordingPlayer: ObservableObject {
     var onDevice: ((String?) -> Void)?
     private var checkingDevice = false
 
-    /// `session` e a superfície dela só vêm de fora nos testes.
-    init(surface: VideoSurface? = nil, session: PlaybackSession? = nil) {
+    /// Tudo só vem de fora nos testes.
+    init(surface: VideoSurface? = nil, session: PlaybackSession? = nil, downloaded: DownloadedRecordings? = nil,
+         cache: PlaybackCache? = nil, originals: OriginalFiles? = nil) {
+        self.downloaded = downloaded ?? .shared
+        self.cache = cache ?? .shared
+        self.originals = originals ?? .shared
         let surface = surface ?? VideoSurface()
         self.surface = surface
         self.session = session ?? PlaybackSession(surface: surface)
@@ -46,6 +56,7 @@ final class RecordingPlayer: ObservableObject {
             }.store(in: &forwarding)
         }
         session.onProgress = { [weak self] in if self?.isLocal == false { self?.refreshProgress() } }
+        session.onOriginalFailed = { [weak self] in self?.originalFailed() }
         local.onProgress = { [weak self] in if self?.isLocal == true { self?.refreshProgress() } }
     }
 
@@ -62,7 +73,7 @@ final class RecordingPlayer: ObservableObject {
     var duration: TimeInterval { isLocal ? local.duration : session.duration }
     /// Parte do arquivo já recebida; a cópia do Mac está inteira.
     var bufferedStart: TimeInterval { isLocal ? 0 : session.bufferedStart }
-    var wholeReceived: Bool { isLocal || session.wholeReceived }
+    var wholeReceived: Bool { playsCopy || session.wholeReceived }
     var bufferedEnd: TimeInterval { isLocal ? local.duration : session.bufferedEnd }
     var waiting: Bool { isLocal ? false : session.waiting }
     var speed: Double { isLocal ? local.speed : session.speed }
@@ -99,8 +110,12 @@ final class RecordingPlayer: ObservableObject {
     var hasAudio: Bool { isLocal ? local.hasAudio : session.hasAudio }
     var info: String { isLocal ? local.info : session.info }
     var videoSize: CGSize? { isLocal ? local.videoSize : session.videoSize }
-    /// Tamanho do MP4 que está tocando.
-    var fileMB: Double? { isLocal ? local.fileMB : nil }
+    /// Toca a cópia do Mac, em MP4 ou original.
+    var playsCopy: Bool { isLocal || session.original != nil }
+    /// Toca um arquivo de vários vídeos juntos.
+    var playsMerged: Bool { file?.isMerged == true }
+    /// Tamanho da cópia que está tocando.
+    var fileMB: Double? { isLocal ? local.fileMB : session.original.map { Double($0.size) / 1_000_000 } }
     /// Câmera dividida: alimenta também a segunda camada.
     var mirrored: Bool {
         get { surface.mirrorLayer != nil }
@@ -121,38 +136,57 @@ final class RecordingPlayer: ObservableObject {
     var mirrorLayer: AVSampleBufferDisplayLayer? { surface.mirrorLayer }
 
     /// `paused`: abre no ponto sem tocar.
-    func play(_ recording: Recording, camera: Camera, from start: Date? = nil, paused: Bool = false) async {
+    /// `file`: toca este arquivo, e não a cópia que o app tem marcada.
+    func play(_ recording: Recording, camera: Camera, from start: Date? = nil, paused: Bool = false,
+              file: PlayableFile? = nil) async {
         generation += 1
         let token = generation
         opening = false
-        let downloaded = DownloadedRecordings.shared
-        let saved = downloaded.file(of: recording, camera: camera)
-        let partial = downloaded.isPartial(recording, camera: camera)
-        let times = downloaded.times(of: recording, camera: camera)
+        self.file = file
+        let saved = file?.url ?? downloaded.file(of: recording, camera: camera)
+        let partial = file == nil && downloaded.isPartial(recording, camera: camera)
+        let times = file == nil ? downloaded.times(of: recording, camera: camera) : file?.times
         var savedSeconds: TimeInterval?
+        var original: CachedSegment?
         if let saved, !partial {
             // O vídeo de outra câmera para já, em vez de seguir tocando enquanto a cópia é lida.
             if self.camera?.id != camera.id { stopActive(keepImage: false) }
             opening = true
-            let length = try? await AVURLAsset(url: saved).load(.duration)
+            if OriginalFile.isOriginal(saved) {
+                original = await originals.segment(saved, recordingEnd: recording.end)
+                savedSeconds = original?.lastTime.map { max($0.timeIntervalSince(recording.begin), 1) }
+            } else {
+                let length = try? await AVURLAsset(url: saved).load(.duration)
+                // Com um buraco na gravação o arquivo é mais curto, e ainda assim está inteiro.
+                savedSeconds = length.map(\.seconds).flatMap { $0.isFinite && $0 > 0 ? times?.real(at: $0) ?? $0 : nil }
+            }
             guard token == generation else { return }
             opening = false
-            // Com um buraco na gravação o arquivo é mais curto, e ainda assim está inteiro.
-            savedSeconds = length.map(\.seconds).flatMap { $0.isFinite && $0 > 0 ? times?.real(at: $0) ?? $0 : nil }
-            if savedSeconds == nil { notifyCopyFailed(camera) }
+            if savedSeconds == nil {
+                if playsMerged { return mergedFailed() }
+                notifyCopyFailed(camera)
+            }
         }
-        let cached = PlaybackCache.shared.segment(PlaybackCache.key(recording, camera), covering: start ?? recording.begin) != nil
+        let cached = cache.segment(PlaybackCache.key(recording, camera), covering: start ?? recording.begin) != nil
         let source = PlaybackSource.choose(saved: saved, isPartial: partial, savedSeconds: savedSeconds,
-                                           expected: recording.end.timeIntervalSince(recording.begin), cached: cached)
+                                           // O arquivo escolhido toca como está, mesmo curto.
+                                           expected: file == nil ? recording.end.timeIntervalSince(recording.begin) : 0,
+                                           cached: cached)
         // Ao trocar de origem, a outra para antes de a nova mandar o primeiro quadro.
-        let wantsLocal = if case .file = source { true } else { false }
+        let wantsCopy = if case .file = source { true } else { false }
+        if !wantsCopy { original = nil }
+        let wantsLocal = wantsCopy && original == nil
         if wantsLocal != isLocal {
             stopActive(keepImage: start != nil && self.camera?.id == camera.id)
             isLocal = wantsLocal
         }
+        if let original {
+            await session.play(recording, camera: camera, from: start, paused: paused, original: original)
+            return
+        }
         guard case let .file(url) = source else {
             // Já inteiro no cache, o vídeo não pede nada.
-            if PlaybackCache.shared.complete(PlaybackCache.key(recording, camera), recording: recording) == nil {
+            if cache.complete(PlaybackCache.key(recording, camera), recording: recording) == nil {
                 willUseDevice(camera)
             }
             await session.play(recording, camera: camera, from: start, paused: paused)
@@ -165,6 +199,7 @@ final class RecordingPlayer: ObservableObject {
             try await local.play(recording, camera: camera, url: url, times: times, from: start, paused: paused)
         } catch {
             guard token == generation else { return }
+            if playsMerged { return mergedFailed() }
             notifyCopyFailed(camera)
             local.stop()
             isLocal = false
@@ -175,6 +210,7 @@ final class RecordingPlayer: ObservableObject {
     /// A cópia falhou no meio: segue no equipamento. Não volta sozinho para o Mac, então não há laço.
     private func fallBack(_ recording: Recording, camera: Camera, from start: Date?) {
         guard isLocal else { return }
+        if playsMerged { return mergedFailed() }
         generation += 1
         let token = generation
         notifyCopyFailed(camera)
@@ -184,6 +220,27 @@ final class RecordingPlayer: ObservableObject {
             guard token == generation else { return }
             await session.play(recording, camera: camera, from: start)
         }
+    }
+
+    /// O mesmo para a cópia original, que toca na própria sessão.
+    private func originalFailed() {
+        guard !isLocal, let recording = session.recording, let camera = session.camera else { return }
+        if playsMerged { return mergedFailed() }
+        generation += 1
+        let token = generation
+        let from = session.clock, paused = session.status == .paused
+        session.stop(keepImage: true)
+        notifyCopyFailed(camera)
+        Task {
+            guard token == generation else { return }
+            await session.play(recording, camera: camera, from: from, paused: paused)
+        }
+    }
+
+    /// O equipamento não tem o arquivo junto: não há de onde seguir.
+    private func mergedFailed() {
+        stop()
+        onNotice?(String(localized: "O arquivo não abriu."))
     }
 
     private func notifyCopyFailed(_ camera: Camera) {
@@ -209,8 +266,8 @@ final class RecordingPlayer: ObservableObject {
             seek(to: 0)
         case .idle, .failed:
             guard let recording, let camera else { return }
-            announceRequest()
-            Task { await play(recording, camera: camera) }
+            if !playsMerged { announceRequest() }
+            Task { await play(recording, camera: camera, file: file) }
         case .connecting, .playing, .paused:
             if isLocal { local.togglePause() } else { session.togglePause() }
         }

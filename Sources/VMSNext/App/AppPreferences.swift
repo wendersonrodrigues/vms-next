@@ -11,6 +11,8 @@ final class AppPreferences: ObservableObject {
     private let defaults = UserDefaults.standard
 
     @Published var photoFolder: URL { didSet { defaults.set(photoFolder.path, forKey: "prefs.photoFolder") } }
+    /// Formato dos próximos vídeos baixados.
+    @Published var recordingFormat: DownloadFormat { didSet { defaults.set(recordingFormat.rawValue, forKey: "prefs.recordingFormat") } }
     @Published var downloadFolder: URL { didSet { defaults.set(downloadFolder.path, forKey: "prefs.downloadFolder") } }
     /// Perguntar onde salvar cada foto e download (desligado = salva direto nas pastas acima).
     @Published var askWhereToSave: Bool { didSet { defaults.set(askWhereToSave, forKey: "prefs.ask") } }
@@ -62,6 +64,7 @@ final class AppPreferences: ObservableObject {
         let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("VMS Next")
         photoFolder = defaults.string(forKey: "prefs.photoFolder").map { URL(fileURLWithPath: $0) } ?? pictures
         downloadFolder = defaults.string(forKey: "prefs.downloadFolder").map { URL(fileURLWithPath: $0) } ?? downloads
+        recordingFormat = defaults.string(forKey: "prefs.recordingFormat").flatMap(DownloadFormat.init) ?? .mp4
         askWhereToSave = defaults.bool(forKey: "prefs.ask")
         restoreState = defaults.object(forKey: "prefs.restore") as? Bool ?? true
         singleQualityHD = defaults.object(forKey: "prefs.singleHD") as? Bool ?? true
@@ -104,24 +107,28 @@ final class AppPreferences: ObservableObject {
             panel.allowedContentTypes = [type]
             panel.canCreateDirectories = true
             panel.directoryURL = folder
-            panel.nameFieldStringValue = Self.fileName(name, type: type)
+            panel.nameFieldStringValue = Self.fileName(name, extension: type.preferredFilenameExtension ?? "dat")
             return panel.runModal() == .OK ? panel.url : nil
         }
         return Self.freeURL(named: name, in: folder, type: type)
     }
 
-    private static func fileName(_ name: String, type: UTType, suffix: String = "") -> String {
+    private static func fileName(_ name: String, extension ext: String, suffix: String = "") -> String {
         let clean = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        return "\(clean)\(suffix).\(type.preferredFilenameExtension ?? "dat")"
+        return "\(clean)\(suffix).\(ext)"
     }
 
     /// Nome que ainda não existe na pasta.
     static func freeURL(named name: String, in folder: URL, type: UTType) -> URL {
+        freeURL(named: name, in: folder, extension: type.preferredFilenameExtension ?? "dat")
+    }
+
+    static func freeURL(named name: String, in folder: URL, extension ext: String) -> URL {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder.appendingPathComponent(fileName(name, type: type))
+        var url = folder.appendingPathComponent(fileName(name, extension: ext))
         var counter = 2
         while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent(fileName(name, type: type, suffix: " \(counter)"))
+            url = folder.appendingPathComponent(fileName(name, extension: ext, suffix: " \(counter)"))
             counter += 1
         }
         return url

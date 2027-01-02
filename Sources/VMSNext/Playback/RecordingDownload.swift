@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Baixa um arquivo de gravação e salva em MP4 sem recomprimir. O que chega do equipamento vai para um trecho em disco,
+/// Baixa um arquivo de gravação e salva em MP4, sem recomprimir, ou como o equipamento mandou. O que chega do equipamento vai para um trecho em disco,
 /// só deste download: se a conexão cair, o próximo pedido continua de onde parou. Com o vídeo inteiro, os quadros
 /// H.264/H.265 são reempacotados (`CacheExport`), e o MP4 só vai para a pasta de downloads depois de pronto.
 @MainActor
@@ -34,8 +34,8 @@ final class RecordingDownload: ObservableObject, Identifiable {
         }
         /// Pasta de downloads.
         var destination: @MainActor () -> URL = { AppPreferences.shared.downloadFolder }
-        var mark: @MainActor (Recording, Camera, URL, RecordingTimeMap) -> Void = {
-            DownloadedRecordings.shared.mark($0, camera: $1, url: $2, times: $3)
+        var mark: @MainActor (Recording, Camera, URL, RecordingTimeMap, DownloadFormat) -> Void = {
+            DownloadedRecordings.shared.mark($0, camera: $1, url: $2, times: $3, format: $4)
         }
         var log: @MainActor (String, Camera) -> Void = { AppLog.shared.add(.file, $0, device: $1.displayName) }
         // O tempo ligado do Mac não conta o repouso nem muda quando o relógio é acertado.
@@ -59,6 +59,8 @@ final class RecordingDownload: ObservableObject, Identifiable {
     let device: String
     /// Nome do arquivo, sem extensão.
     let title: String
+    /// O que chega é igual nos dois: só muda antes de montar o arquivo.
+    @Published private(set) var format: DownloadFormat
     /// Chamado cada vez que o download para (pronto, falha ou cancelado), só depois que a conexão fechou.
     /// `hold()` não chama: quem segura já espera por ele.
     var onEnd: (() -> Void)?
@@ -66,6 +68,10 @@ final class RecordingDownload: ObservableObject, Identifiable {
     var onRelease: (() -> Void)?
     /// Chegou vídeo que ainda não tinha vindo: uma vez por `start()`.
     var onAdvance: (() -> Void)?
+
+    /// O grupo desta parte: o vídeo que chega fica guardado para ele, e nenhum arquivo é montado aqui.
+    private(set) weak var group: MergeGroup?
+    private var isPart = false
 
     /// Só existe no fim, com o arquivo pronto.
     @Published private(set) var url: URL?
@@ -81,6 +87,12 @@ final class RecordingDownload: ObservableObject, Identifiable {
     /// Falso com o vídeo já inteiro no Mac: falta só o MP4.
     var needsDevice: Bool { segment?.state != .ended && services.watched(recording, camera) == nil }
 
+    /// O arquivo pronto, para tocar no app.
+    var playable: PlayableFile? { url.map { PlayableFile(recording, camera: camera, url: $0, times: times) } }
+
+    /// O vídeo inteiro de uma parte pronta.
+    var collected: CachedSegment? { isPart && state == .finished ? segment : nil }
+
     private let folder: URL
     private let makeFetch: MakeFetch
     private let services: Services
@@ -91,9 +103,13 @@ final class RecordingDownload: ObservableObject, Identifiable {
     private var fetch: (any RecordingFetching)?
     private var closing: Task<Void, Never>?
     private var next = Next.wait
-    private var export: CacheExport?
+    private var export: (any SegmentExport)?
+    /// Hora da gravação em cada ponto do arquivo pronto.
+    private var times: RecordingTimeMap?
     /// Arquivo já na pasta de downloads, ainda com nome oculto (em outro disco a cópia demora).
     private var staging: URL?
+    /// Do arquivo sendo montado.
+    private var fileExtension = ""
 
     /// O trecho não emendou e já recomeçou do início uma vez.
     private var startedOver = false
@@ -110,9 +126,12 @@ final class RecordingDownload: ObservableObject, Identifiable {
     /// O que vem depois que a conexão fechar.
     private enum Next { case wait, startOver, export, fail(DownloadFailure) }
 
-    init(recording: Recording, camera: Camera, folder: URL, makeFetch: @escaping MakeFetch, services: Services = Services()) {
+    init(recording: Recording, camera: Camera, format: DownloadFormat, folder: URL, makeFetch: @escaping MakeFetch,
+         services: Services = Services())
+    {
         self.recording = recording
         self.camera = camera
+        self.format = format
         self.folder = folder
         self.makeFetch = makeFetch
         self.services = services
@@ -122,8 +141,8 @@ final class RecordingDownload: ObservableObject, Identifiable {
     }
 
     /// Do equipamento de verdade.
-    convenience init(recording: Recording, camera: Camera) {
-        self.init(recording: recording, camera: camera, folder: Self.temporaryFolder, makeFetch: { recording, camera, segment in
+    convenience init(recording: Recording, camera: Camera, format: DownloadFormat) {
+        self.init(recording: recording, camera: camera, format: format, folder: Self.temporaryFolder, makeFetch: { recording, camera, segment in
             RecordingFetch(recording: recording, camera: camera, segment: segment, trace: PlaybackTrace.make(name: "download"))
         })
     }
@@ -139,6 +158,12 @@ final class RecordingDownload: ObservableObject, Identifiable {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    /// Antes do primeiro `start()`.
+    func join(_ group: MergeGroup) {
+        self.group = group
+        isPart = true
+    }
+
     /// Começa, ou continua um que parou. Cancelado não volta.
     func start() {
         switch state {
@@ -151,7 +176,8 @@ final class RecordingDownload: ObservableObject, Identifiable {
         advanced = false
         if !logged {
             logged = true
-            services.log(String(localized: "Download de gravação: \(title).mp4"), camera)
+            let kind = isPart ? "\(format.label), \(String(localized: "junto"))" : format.label
+            services.log(String(localized: "Download de gravação: \(title) (\(kind))"), camera)
         }
         // Já assistido inteiro: sai do cache, sem falar com o equipamento (nem precisar da senha).
         if let watched = services.watched(recording, camera) { return export(watched) }
@@ -205,12 +231,14 @@ final class RecordingDownload: ObservableObject, Identifiable {
     }
 
     /// Pedido da pessoa: volta para a fila com o que já chegou, e pode recomeçar do início de novo. false = não se aplica.
-    func requeue() -> Bool {
+    /// `format`: um pedido novo, no formato de agora; nil = o mesmo pedido.
+    func requeue(as format: DownloadFormat? = nil) -> Bool {
         switch state {
         case .failed, .retrying: break
         case .waiting, .running, .finished, .cancelled: return false
         }
         startedOver = false
+        if let format, format != self.format { self.format = format }
         state = .waiting
         return true
     }
@@ -229,11 +257,7 @@ final class RecordingDownload: ObservableObject, Identifiable {
         if segment?.lastTime == nil { dropPart() }
         segment?.reopen()
         let from = segment?.lastTime
-        if segment == nil {
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            segment = CachedSegment(url: folder.appendingPathComponent("\(UUID().uuidString).xm"),
-                                    onGrow: { _ in }, onFinish: { _ in })
-        }
+        if segment == nil { segment = newSegment() }
         guard let segment else {
             return release(then: .fail(.disk(String(localized: "Não foi possível guardar o vídeo no Mac."))))
         }
@@ -380,15 +404,30 @@ final class RecordingDownload: ObservableObject, Identifiable {
         }
     }
 
-    // MARK: - MP4
+    // MARK: - Montar o arquivo
 
     private func export(_ source: CachedSegment) {
+        if isPart { return source === segment ? collect() : copy(source) }
+        guard let ext = format.fileExtension(codec: format == .mp4 ? nil : source.codec) else {
+            return release(then: .fail(.refused(String(localized: "O app não reconheceu o formato deste vídeo."))))
+        }
+        fileExtension = ext
+        let export: any SegmentExport
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            switch format {
+            case .mp4:
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                export = CacheExport(segments: [source], url: temporary, begin: recording.begin)
+            case .original:
+                // Direto na pasta de downloads, com nome oculto: uma cópia só.
+                let hidden = hiddenURL()
+                try FileManager.default.createDirectory(at: hidden.deletingLastPathComponent(), withIntermediateDirectories: true)
+                staging = hidden
+                export = OriginalExport(segments: [source], url: hidden)
+            }
         } catch {
             return release(then: .fail(.disk(error.localizedDescription)))
         }
-        let export = CacheExport(segment: source, url: temporary, begin: recording.begin)
         self.export = export
         let base = progress
         export.start(progress: { [weak self] value in
@@ -398,6 +437,46 @@ final class RecordingDownload: ObservableObject, Identifiable {
         })
     }
 
+    /// Uma parte inteira no Mac: quem monta o arquivo é o grupo.
+    private func collect() {
+        progress = 1
+        state = .finished
+        onEnd?()
+    }
+
+    /// Parte já assistida: o cache pode apagar o vídeo antes de o grupo juntar tudo, então ela é copiada.
+    private func copy(_ source: CachedSegment) {
+        dropPart()
+        guard let target = newSegment() else {
+            return release(then: .fail(.disk(String(localized: "Não foi possível guardar o vídeo no Mac."))))
+        }
+        segment = target
+        let export = SegmentCopy(from: source, to: target)
+        self.export = export
+        export.start(progress: { [weak self] value in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.exported(value) } }
+        }, completion: { [weak self] error in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.state == .running, self.export === export else { return }
+                    self.export = nil
+                    guard let error else { return self.collect() }
+                    self.dropPart()
+                    self.release(then: .fail(error))
+                }
+            }
+        })
+    }
+
+    private func newSegment() -> CachedSegment? {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return CachedSegment(url: folder.appendingPathComponent("\(UUID().uuidString).xm"), onGrow: { _ in }, onFinish: { _ in })
+    }
+
+    private func hiddenURL() -> URL {
+        services.destination().appendingPathComponent(".\(id.uuidString).\(fileExtension)")
+    }
+
     private func exported(_ value: Double) {
         let time = services.now()
         guard state == .running, time - reported >= Self.reportEvery else { return }
@@ -405,64 +484,69 @@ final class RecordingDownload: ObservableObject, Identifiable {
         show(value)
     }
 
-    /// O MP4 está pronto: leva para a pasta de downloads com um nome oculto, fora da principal.
-    private func exportDidEnd(_ error: String?) {
+    /// O arquivo está pronto: o MP4 ainda vai para a pasta de downloads com um nome oculto, fora da principal.
+    private func exportDidEnd(_ failure: DownloadFailure?) {
         guard state == .running, let export else {
             try? FileManager.default.removeItem(at: temporary)
             return
         }
-        if let error { return exportFailed(error) }
-        let folder = services.destination()
-        let staging = folder.appendingPathComponent(".\(id.uuidString).mp4")
+        if let failure { return exportFailed(failure) }
+        let times = export.times
+        if let staging {
+            do { try publish(staging, times: times) } catch { exportFailed(.disk(error.localizedDescription)) }
+            return
+        }
+        let staging = hiddenURL()
+        let folder = staging.deletingLastPathComponent()
         self.staging = staging
         let temporary = temporary
-        let times = export.times
         Task {
             do {
                 try await Task.detached {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     try FileManager.default.moveItem(at: temporary, to: staging)
                 }.value
-                try publish(staging, in: folder, times: times)
+                try publish(staging, times: times)
             } catch {
-                try? FileManager.default.removeItem(at: staging)
-                exportFailed(error.localizedDescription)
+                exportFailed(.disk(error.localizedDescription))
             }
         }
     }
 
     /// Dá o nome final. Na principal, para o nome livre valer até o arquivo tê-lo.
-    private func publish(_ staging: URL, in folder: URL, times: RecordingTimeMap) throws {
+    private func publish(_ staging: URL, times: RecordingTimeMap) throws {
         guard state == .running else {
             // Cancelado durante a cópia.
             try? FileManager.default.removeItem(at: staging)
             return
         }
-        let final = AppPreferences.freeURL(named: title, in: folder, type: .mpeg4Movie)
+        let final = AppPreferences.freeURL(named: title, in: staging.deletingLastPathComponent(), extension: fileExtension)
         try FileManager.default.moveItem(at: staging, to: final)
         self.staging = nil
         export = nil
+        self.times = times
         url = final
         progress = 1
-        services.mark(recording, camera, final, times)
+        services.mark(recording, camera, final, times, format)
         discard()
         state = .finished
         onEnd?()
     }
 
     /// O vídeo que chegou fica guardado: tentar de novo só monta o MP4 outra vez.
-    private func exportFailed(_ text: String) {
+    private func exportFailed(_ failure: DownloadFailure) {
         guard state == .running else { return }
         export = nil
+        if let staging { try? FileManager.default.removeItem(at: staging) }
         staging = nil
         try? FileManager.default.removeItem(at: temporary)
-        release(then: .fail(.disk(text)))
+        release(then: .fail(failure))
     }
 }
 
-/// Monta o MP4 a partir de um trecho inteiro do cache, numa fila própria.
-final class CacheExport: @unchecked Sendable {
-    private let segment: CachedSegment
+/// Monta o MP4 a partir de trechos inteiros, um depois do outro, numa fila própria.
+final class CacheExport: SegmentExport, @unchecked Sendable {
+    private let segments: [CachedSegment]
     private let url: URL
     private let writer: MP4FrameWriter
     /// Pronto quando o `completion` é chamado.
@@ -471,56 +555,73 @@ final class CacheExport: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
 
-    init(segment: CachedSegment, url: URL, begin: Date) {
-        self.segment = segment
+    /// `begin`: o início do primeiro vídeo, para guardar a hora de cada ponto do arquivo.
+    init(segments: [CachedSegment], url: URL, begin: Date? = nil) {
+        self.segments = segments
         self.url = url
-        writer = MP4FrameWriter(url: url, begin: begin)
+        // Um vídeo sozinho descobre se há som pelo começo; juntos, o som pode estar só nos últimos.
+        writer = MP4FrameWriter(url: url, begin: begin, hasAudio: segments.count > 1 && segments.contains(where: \.hasAudio))
     }
 
     /// A leitura para no próximo pedaço, e o MP4 incompleto é apagado.
     func cancel() { lock.withLock { cancelled = true } }
 
     /// `progress` (0 a 0,99) e `completion` (nil = deu certo) são chamados fora da principal.
-    func start(progress: @escaping @Sendable (Double) -> Void, completion: @escaping @Sendable (String?) -> Void) {
+    func start(progress: @escaping @Sendable (Double) -> Void, completion: @escaping @Sendable (DownloadFailure?) -> Void) {
         queue.async { [self] in
-            let writer = writer
-            let parser = XMMediaParser()
-            let timer = GOPTimer()
-            let write: ([GOPTimer.Event]) -> Void = { events in
-                for event in events {
-                    switch event {
-                    case .video(let frame, let duration): writer.append(frame, codec: parser.codec, duration: duration)
-                    case .audio(let data, let codec): writer.appendAudio(data, codec: codec)
-                    }
-                }
-            }
-            parser.onFrame = { write(timer.frame($0, headerFps: parser.fps)) }
-            parser.onAudio = { data, codec in timer.audio(data, codec: codec) }
-            var reader = SegmentReader(segment: segment, at: .distantPast)
-            let total = max(segment.size, 1)
+            guard MergeCheck.fits(segments, sizes: true) else { return completion(MergeCheck.refused) }
+            let total = max(segments.reduce(0) { $0 + $1.size }, 1)
             var done = 0
-            var more = true
-            while more {
-                if lock.withLock({ cancelled }) {
-                    writer.cancel()
-                    try? FileManager.default.removeItem(at: url)
-                    return completion(nil)
-                }
-                autoreleasepool {
-                    guard let data = reader.next() else { return more = false }
-                    parser.push(data)
-                    done += data.count
+            for segment in segments {
+                let whole = append(segment) { count in
+                    done += count
                     progress(min(Double(done) / Double(total), 0.99))
                 }
-            }
-            // Leitura que falhou no meio não vira um MP4 cortado.
-            guard reader.atEnd else {
+                if whole { continue }
+                // Cancelado, ou a leitura falhou no meio: não vira um MP4 cortado.
                 writer.cancel()
-                return completion(String(localized: "Falha ao salvar o MP4."))
+                try? FileManager.default.removeItem(at: url)
+                return completion(lock.withLock { cancelled } ? nil : .disk(String(localized: "Falha ao salvar o MP4.")))
             }
-            write(timer.finish(headerFps: parser.fps))
-            writer.finish(completion)
+            writer.finish { completion($0.map { .disk($0) }) }
         }
+    }
+
+    /// Um trecho inteiro no fim do arquivo; false = não foi até o fim.
+    private func append(_ segment: CachedSegment, progress: (Int) -> Void) -> Bool {
+        let writer = writer
+        let parser = XMMediaParser()
+        let timer = GOPTimer()
+        let joined = segments.count > 1
+        if joined { writer.alignAudio() }
+        let write: ([GOPTimer.Event]) -> Void = { events in
+            var silent = true
+            for event in events {
+                switch event {
+                case .video(let frame, let duration): writer.append(frame, codec: parser.codec, duration: duration)
+                case .audio(let data, let codec):
+                    writer.appendAudio(data, codec: codec)
+                    silent = false
+                }
+            }
+            // O som que vier depois continua junto da imagem dele.
+            if joined, silent { writer.fillSilence() }
+        }
+        parser.onFrame = { write(timer.frame($0, headerFps: parser.fps)) }
+        parser.onAudio = { data, codec in timer.audio(data, codec: codec) }
+        var reader = SegmentReader(segment: segment, at: .distantPast)
+        var more = true
+        while more {
+            if lock.withLock({ cancelled }) { return false }
+            autoreleasepool {
+                guard let data = reader.next() else { return more = false }
+                parser.push(data)
+                progress(data.count)
+            }
+        }
+        guard reader.atEnd else { return false }
+        write(timer.finish(headerFps: parser.fps))
+        return true
     }
 }
 
@@ -553,6 +654,8 @@ final class MP4FrameWriter: @unchecked Sendable {
     private var bufferedVideo: [CMSampleBuffer] = []
     private var pendingAudio: [Int16] = []
     private var audioSampleIndex: Int64 = 0
+    /// Som a mais do vídeo anterior, a descontar do que vier.
+    private var audioSurplus = 0
     private var lastVideoTime: CMTime?
     private var lastVideoDuration = CMTime(value: 1, timescale: 25)
     /// Soma das durações dos quadros já escritos (download, onde cada quadro traz a sua duração).
@@ -561,9 +664,11 @@ final class MP4FrameWriter: @unchecked Sendable {
     private let begin: Date?
     private(set) var times = RecordingTimeMap()
 
-    init(url: URL, begin: Date? = nil) {
+    /// `hasAudio`: já se sabe que há som, mesmo que ele demore a aparecer.
+    init(url: URL, begin: Date? = nil, hasAudio: Bool = false) {
         self.url = url
         self.begin = begin
+        audioSeen = hasAudio
     }
 
     /// `time`: momento real do quadro (gravação ao vivo); sem ele, conta pelo fps do arquivo.
@@ -613,13 +718,39 @@ final class MP4FrameWriter: @unchecked Sendable {
     func appendAudio(_ data: Data, codec: AudioCodec) {
         guard !cancelled else { return }
         audioSeen = true
-        let samples = Self.upsample(G711.decode(data, codec: codec))
+        var samples = Self.upsample(G711.decode(data, codec: codec))
+        if audioSurplus > 0 {
+            let extra = min(audioSurplus, samples.count)
+            samples.removeFirst(extra)
+            audioSurplus -= extra
+        }
         guard writer != nil else {
             pendingAudio += samples
             return
         }
         appendAudioSamples(samples)
     }
+
+    /// Começo de outro vídeo no mesmo arquivo: o som recomeça junto da imagem. Atrasado, completa com silêncio;
+    /// adiantado, o que passou sai do som deste.
+    func alignAudio() {
+        fillSilence()
+        audioSurplus = audioInput == nil ? 0 : max(Int(-missingAudio), 0)
+    }
+
+    /// Completa com silêncio até o tempo do vídeo.
+    func fillSilence() {
+        guard !cancelled, audioInput != nil else { return }
+        while missingAudio > 0 {
+            let before = audioSampleIndex
+            appendAudioSamples([Int16](repeating: 0, count: Int(min(missingAudio, Int64(Self.audioRate)))))
+            // O arquivo parou de aceitar: quem avisa é o `finish`.
+            if audioSampleIndex == before { return }
+        }
+    }
+
+    /// Amostras entre o som e o vídeo já escritos; negativo = o som está adiantado.
+    private var missingAudio: Int64 { Int64(videoSeconds * Double(Self.audioRate)) - audioSampleIndex }
 
     func finish(_ completion: @escaping @Sendable (String?) -> Void) {
         if writer == nil, !bufferedVideo.isEmpty { startWriter() }

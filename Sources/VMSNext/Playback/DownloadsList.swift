@@ -51,7 +51,7 @@ enum DownloadLine {
 /// O que a linha de um download mostra; a tela só desenha.
 struct DownloadRowContent: Equatable {
     enum Tone { case plain, success, warning }
-    enum Action { case retryNow, retry, cancel, showInFinder }
+    enum Action { case retryNow, retry, cancel, play, showInFinder }
 
     var text: String
     /// Para o VoiceOver: sem o que muda a toda hora, e a porcentagem de 10 em 10.
@@ -69,7 +69,49 @@ struct DownloadRowContent: Equatable {
     }
 
     static func of(_ state: RecordingDownload.State, progress: Double, speed: Double?, remainingBytes: Int, seconds: Int?,
-                   position: Int?, waitsForVideo: Bool, canRetry: Bool, locale: Locale = .current) -> Self
+                   position: Int?, waitsForVideo: Bool, canRetry: Bool, format: DownloadFormat? = nil,
+                   locale: Locale = .current) -> Self
+    {
+        var content = of(state, progress: progress, speed: speed, remainingBytes: remainingBytes, seconds: seconds,
+                         position: position, waitsForVideo: waitsForVideo, canRetry: canRetry, locale: locale)
+        // Parado de vez, o formato não diz mais nada.
+        if let format, state.isPending || state == .finished {
+            content.text += " · \(format.label)"
+            content.spoken += " · \(format.label)"
+        }
+        return content
+    }
+
+    /// Um grupo inteiro numa linha: "Juntando 5 vídeos · 2 de 5 · 43% · MP4".
+    static func of(group state: RecordingDownload.State, count: Int, received: Int, progress: Double, seconds: Int?,
+                   position: Int?, waitsForVideo: Bool, canRetry: Bool, format: DownloadFormat) -> Self
+    {
+        let joining = String(localized: "Juntando \(count) vídeos")
+        let arrived = String(localized: "\(received) de \(count)")
+        func text(_ parts: String?...) -> String { (parts.compactMap { $0 } + [format.label]).joined(separator: " · ") }
+        switch state {
+        case .waiting:
+            let wait = waitsForVideo ? String(localized: "espera o vídeo") : String(localized: "na fila, \(position ?? 1)º")
+            // Entre uma parte e outra a barra fica, para a linha não pular.
+            return Self(text(joining, received > 0 ? arrived : nil, wait), hasBar: received > 0, actions: [.cancel])
+        case .running:
+            return Self(text(joining, arrived, "\(DownloadText.percent(progress))%"),
+                        spoken: text(joining, arrived, "\(DownloadText.step(progress))%"), hasBar: true, actions: [.cancel])
+        case .retrying:
+            return Self(text(joining, arrived, "\(DownloadText.percent(progress))%",
+                             String(localized: "tenta de novo em \(max(seconds ?? 1, 1)) s")),
+                        spoken: text(joining, arrived, String(localized: "Vai tentar de novo")),
+                        tone: .warning, hasBar: true, actions: [.retryNow, .cancel])
+        case .finished:
+            return Self(text(String(localized: "\(count) vídeos juntos")), tone: .success, actions: [.play, .showInFinder])
+        case .cancelled, .failed:
+            return of(state, progress: progress, speed: nil, remainingBytes: 0, seconds: nil, position: nil,
+                      waitsForVideo: false, canRetry: canRetry, locale: .current)
+        }
+    }
+
+    private static func of(_ state: RecordingDownload.State, progress: Double, speed: Double?, remainingBytes: Int,
+                           seconds: Int?, position: Int?, waitsForVideo: Bool, canRetry: Bool, locale: Locale) -> Self
     {
         switch state {
         case .waiting:
@@ -86,7 +128,7 @@ struct DownloadRowContent: Equatable {
                         spoken: String(localized: "Caiu em \(DownloadText.step(progress))%. Vai tentar de novo (\(attempt) de \(DownloadRetry.waits.count))"),
                         tone: .warning, hasBar: true, actions: [.retryNow, .cancel])
         case .finished:
-            return Self(String(localized: "Concluído"), tone: .success, actions: [.showInFinder])
+            return Self(String(localized: "Concluído"), tone: .success, actions: [.play, .showInFinder])
         case .cancelled:
             return Self(String(localized: "Cancelado"))
         case let .failed(failure):
@@ -115,17 +157,19 @@ struct DownloadRowContent: Equatable {
 /// A fila no pé do painel Arquivos, em até 180 pt.
 struct DownloadsList: View {
     @ObservedObject var queue: DownloadQueue
+    /// Toca no app o arquivo de uma linha pronta.
+    let onPlay: (PlayableFile) -> Void
 
     private static let maxHeight: CGFloat = 180
 
     /// Os que baixam ou esperam primeiro, depois os terminados mais novos.
-    private var jobs: [RecordingDownload] {
-        queue.jobs.filter { $0.state.isPending && $0.state != .waiting } + queue.jobs.filter { $0.state == .waiting }
-            + queue.jobs.reversed().filter { !$0.state.isPending }
+    private var entries: [DownloadEntry] {
+        queue.entries.filter { $0.state.isPending && $0.state != .waiting } + queue.entries.filter { $0.state == .waiting }
+            + queue.entries.reversed().filter { !$0.state.isPending }
     }
 
     var body: some View {
-        if !queue.jobs.isEmpty {
+        if !queue.entries.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 Divider()
                 HStack {
@@ -137,11 +181,11 @@ struct DownloadsList: View {
                     }
                     Button("Limpar") { queue.clearFinished() }
                         .controlSize(.small)
-                        .disabled(!queue.jobs.contains { !$0.state.isPending })
+                        .disabled(!queue.entries.contains { !$0.state.isPending })
                 }
                 .padding(.horizontal, Space.m)
                 // Poucos: a altura deles. Muitos (passam de 180 pt com certeza): só os à vista são montados.
-                if jobs.count <= 5 {
+                if entries.count <= 5 {
                     CappedHeight(limit: Self.maxHeight) {
                         ScrollView { VStack(alignment: .leading, spacing: Space.s) { rows }.padding(.horizontal, Space.m) }
                             .scrollBounceBehavior(.basedOnSize)
@@ -157,7 +201,12 @@ struct DownloadsList: View {
     }
 
     private var rows: some View {
-        ForEach(jobs) { DownloadRow(job: $0, queue: queue) }
+        ForEach(entries) { entry in
+            switch entry {
+            case let .job(job): DownloadRow(job: job, queue: queue, onPlay: onPlay)
+            case let .group(group): MergeRow(group: group, queue: queue, onPlay: onPlay)
+            }
+        }
     }
 }
 
@@ -179,6 +228,7 @@ private struct DownloadRow: View {
     @ObservedObject var job: RecordingDownload
     /// O lugar na fila muda quando outro item termina.
     @ObservedObject var queue: DownloadQueue
+    let onPlay: (PlayableFile) -> Void
 
     var body: some View {
         // A contagem até a próxima tentativa: só esta linha redesenha a cada segundo.
@@ -190,19 +240,73 @@ private struct DownloadRow: View {
     }
 
     private var row: some View {
-        let content = DownloadRowContent.of(job.state, progress: job.progress, speed: job.speed,
-                                            remainingBytes: job.remainingBytes, seconds: queue.secondsToRetry(job),
-                                            position: queue.position(of: job), waitsForVideo: queue.waitsForVideo(job),
-                                            canRetry: queue.canRetry(job))
-        return VStack(alignment: .leading, spacing: Space.xs) {
+        DownloadRowLayout(title: job.title, progress: job.progress, url: job.url,
+                          content: .of(job.state, progress: job.progress, speed: job.speed,
+                                       remainingBytes: job.remainingBytes, seconds: queue.secondsToRetry(job),
+                                       position: queue.position(of: job), waitsForVideo: queue.waitsForVideo(job),
+                                       canRetry: queue.canRetry(job), format: job.format),
+                          onPlay: { if let file = job.playable { onPlay(file) } },
+                          onRetry: { queue.retry(job) }, onCancel: { queue.cancel(job) })
+    }
+}
+
+/// A linha de vários vídeos num arquivo só. O andamento vem das partes, e cada uma avisa por si.
+private struct MergeRow: View {
+    @ObservedObject var group: MergeGroup
+    @ObservedObject var queue: DownloadQueue
+    let onPlay: (PlayableFile) -> Void
+    @StateObject private var ticks = Ticks()
+
+    var body: some View {
+        Group {
+            if case .retrying = group.state {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in row }
+            } else {
+                row
+            }
+        }
+        .onReceive(Publishers.MergeMany(group.parts.map(\.objectWillChange))) { _ in ticks.count += 1 }
+    }
+
+    private var row: some View {
+        let next = group.next
+        return DownloadRowLayout(title: group.title, progress: group.progress, url: group.url,
+                                 content: .of(group: group.state, count: group.parts.count, received: group.received,
+                                              progress: group.progress, seconds: next.flatMap(queue.secondsToRetry),
+                                              position: next.flatMap(queue.position),
+                                              waitsForVideo: next.map(queue.waitsForVideo) ?? false,
+                                              canRetry: queue.canRetry(group), format: group.format),
+                                 cancelHelp: "Cancelar o grupo inteiro",
+                                 onPlay: { if let file = group.playable { onPlay(file) } },
+                                 onRetry: { queue.retry(group) }, onCancel: { queue.cancel(group) })
+    }
+}
+
+/// Porcentagem e velocidade mudam sem a fila avisar.
+private final class Ticks: ObservableObject {
+    @Published var count = 0
+}
+
+private struct DownloadRowLayout: View {
+    let title: String
+    let progress: Double
+    let url: URL?
+    let content: DownloadRowContent
+    var cancelHelp: LocalizedStringKey = "Cancelar"
+    let onPlay: () -> Void
+    let onRetry: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
             HStack {
-                Text(job.title).font(.caption).lineLimit(1).truncationMode(.middle)
+                Text(title).font(.caption).lineLimit(1).truncationMode(.middle).help(title)
                 Spacer()
                 ForEach(content.actions, id: \.self, content: button)
             }
             if content.hasBar {
                 // O VoiceOver ouve a porcentagem no texto, de 10 em 10.
-                ProgressView(value: job.progress).controlSize(.small).accessibilityHidden(true)
+                ProgressView(value: progress).controlSize(.small).accessibilityHidden(true)
             }
             HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                 if content.tone == .warning {
@@ -232,14 +336,16 @@ private struct DownloadRow: View {
     private func button(_ action: DownloadRowContent.Action) -> some View {
         switch action {
         case .retryNow:
-            icon("arrow.clockwise.circle.fill", help: "Tentar agora", label: "Tentar agora") { queue.retry(job) }
+            icon("arrow.clockwise.circle.fill", help: "Tentar agora", label: "Tentar agora", action: onRetry)
         case .retry:
-            icon("arrow.clockwise.circle.fill", help: "Tentar de novo", label: "Tentar de novo") { queue.retry(job) }
+            icon("arrow.clockwise.circle.fill", help: "Tentar de novo", label: "Tentar de novo", action: onRetry)
         case .cancel:
-            icon("xmark.circle.fill", help: "Cancelar", label: "Cancelar o download") { queue.cancel(job) }
+            icon("xmark.circle.fill", help: cancelHelp, label: cancelHelp == "Cancelar" ? "Cancelar o download" : cancelHelp, action: onCancel)
+        case .play:
+            icon("play.circle.fill", help: "Reproduzir", label: "Reproduzir", action: onPlay)
         case .showInFinder:
             icon("magnifyingglass.circle.fill", help: "Mostrar no Finder", label: "Mostrar no Finder") {
-                if let url = job.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                if let url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             }
         }
     }
@@ -260,17 +366,10 @@ struct DownloadStrip: View {
     @StateObject private var ticks = Ticks()
     let onShowQueue: () -> Void
 
-    /// Porcentagem e velocidade mudam sem a fila avisar.
-    private final class Ticks: ObservableObject {
-        @Published var count = 0
-    }
-
     var body: some View {
         let batch = queue.currentBatch
-        let running = queue.jobs.filter { $0.state == .running }
-        let transfers = running.map {
-            DownloadLine.Transfer(progress: $0.progress, speed: $0.speed, bytes: $0.recording.sizeKB * 1024)
-        }
+        let running = queue.entries.filter { $0.state == .running }
+        let transfers = running.map(\.transfer)
         if let text = DownloadLine.text(batch.map(\.state), running: transfers) {
             let retry = DownloadLine.offersRetry(batch.map(\.state), retryable: queue.retryable.count)
             // Em janela estreita, a barra sai antes de o texto encolher.
@@ -278,7 +377,7 @@ struct DownloadStrip: View {
                 line(text, progress: DownloadLine.progress(transfers), retry: retry)
                 line(text, progress: nil, retry: retry)
             }
-            .onReceive(Publishers.MergeMany(running.map(\.objectWillChange))) { _ in ticks.count += 1 }
+            .onReceive(Publishers.MergeMany(running.flatMap(\.jobs).map(\.objectWillChange))) { _ in ticks.count += 1 }
         }
     }
 

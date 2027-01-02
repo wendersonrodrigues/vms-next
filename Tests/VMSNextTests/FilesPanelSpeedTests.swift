@@ -45,6 +45,51 @@ import Testing
         #expect(screen.played.isEmpty)
     }
 
+    /// A porcentagem muda 4 vezes por segundo: só a linha que baixa acompanha.
+    @Test func progressDoesNotRedrawTheList() async throws {
+        let bench = QueueBench()
+        defer { bench.close() }
+        let screen = Screen(count: 48, queue: bench.queue)
+        defer { screen.close() }
+        try await screen.settle()
+
+        // Entrar na fila muda a situação das linhas.
+        var before = screen.rowsDrawn
+        bench.queue.add([screen.recordings[2]], camera: screen.camera, format: .mp4)
+        let job = try #require(bench.queue.jobs.first)
+        let fetch = try await bench.opened(1)
+        try await screen.wait { screen.rowsDrawn > before }
+
+        before = screen.rowsDrawn
+        var steps: Set<Double> = []
+        for second in 0 ..< 8 {
+            bench.now += 1
+            fetch.deliver(FakeStream.gops(second * 5, second * 5 + 4, size: 200_000))
+            steps.insert(job.progress)
+            try await screen.settle()
+        }
+        #expect(steps.count > 4)
+        #expect(screen.rowsDrawn == before)
+    }
+
+    /// Só a espera pelo vídeo mudou, sem nada entrar nem sair: as linhas mostram mesmo assim.
+    @Test func listHearsTheWait() async throws {
+        let bench = QueueBench()
+        defer { bench.close() }
+        let screen = Screen(count: 48, queue: bench.queue)
+        defer { screen.close() }
+        var busy = screen.camera
+        busy.id = UUID()
+        bench.queue.add([bench.video(1)], camera: busy, format: .mp4)
+        _ = try await bench.opened(1)
+        bench.queue.add([screen.recordings[2]], camera: screen.camera, format: .mp4)
+        try await screen.settle()
+        try await screen.settle()
+        let before = screen.rowsDrawn
+        bench.queue.setPlaying(device: DeviceTurns.key(screen.camera))
+        try await screen.wait { screen.rowsDrawn > before }
+    }
+
     @Test func coveredListNeverPlays() async throws {
         let screen = Screen(count: 48)
         defer { screen.close() }
@@ -106,20 +151,27 @@ private extension Duration {
     var ms: String { String(format: "%.0f ms", Double(components.seconds) * 1000 + Double(components.attoseconds) / 1e15) }
 }
 
+private final class Counter { var count = 0 }
+
 /// O painel dentro da mesma moldura da tela de Gravações.
 @MainActor private final class Screen {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let browser = RecordingBrowser()
     let files = FilesState()
-    let queue = DownloadQueue()
+    let queue: DownloadQueue
     let downloaded: DownloadedRecordings
     let previews: RecordingPreviews
     let recordings: [Recording]
     let camera = Camera(name: "Teste", host: "192.0.2.10")
     var played: [Recording.ID] = []
+    /// Linhas sem capa desenhadas: cada uma pergunta onde está o arquivo baixado.
+    var rowsDrawn: Int { drawn.count }
+    private let drawn: Counter
     private let window: NSWindow
 
-    init(count: Int) {
+    init(count: Int, queue: DownloadQueue? = nil) {
+        self.queue = queue ?? DownloadQueue()
+        let drawn = Counter()
         let base = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
         recordings = (0 ..< count).map {
             Recording(fileName: "\($0)[\($0.isMultiple(of: 3) ? "M" : "R")].h264", begin: base + Double($0) * 500,
@@ -129,7 +181,8 @@ private extension Duration {
         previews = RecordingPreviews(store: CoverStore(folder: folder.appendingPathComponent("capas")),
                                      cache: PlaybackCache(folder: folder.appendingPathComponent("cache"), limitMB: { 100 }, freeMB: { 10_000 },
                                                           reserveMB: { 100 }),
-                                     savedPath: { _ in nil })
+                                     savedPath: { _ in drawn.count += 1; return nil })
+        self.drawn = drawn
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 700), styleMask: [.titled],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -191,7 +244,7 @@ private struct Harness: View {
     private func panel(expanded: Bool) -> FilesPanel {
         FilesPanel(browser: browser, downloaded: screen.downloaded, files: files, recordings: screen.recordings,
                    camera: screen.camera, expanded: expanded, onPlay: { screen.played.append($0.id) },
-                   onPlayFrom: { _, _ in }, onClose: {}, previews: screen.previews, queue: screen.queue,
-                   dayFormat: DayFormat.allCases[0], covered: !expanded && files.expanded)
+                   onPlayFrom: { _, _ in }, onPlayFile: { _ in }, onClose: {}, previews: screen.previews, queue: screen.queue,
+                   dayFormat: DayFormat.allCases[0], format: .mp4, covered: !expanded && files.expanded)
     }
 }

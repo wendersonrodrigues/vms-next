@@ -1,5 +1,17 @@
 # Novidades
 
+## 2.2.0 — 02/01/2027
+
+**Downloads do seu jeito.** Agora dá para escolher o formato, juntar vários vídeos num arquivo só, tocar o que baixou direto da lista e ver, em cada linha, se o vídeo já está no Mac e em que formato.
+
+- **A lista Arquivos mostra a fila**: cada vídeo pedido diz o lugar na fila, a porcentagem, se espera o vídeo que está tocando e em que formato vem. O ícone acompanha: relógio, anel de andamento ou aviso, e o clique cancela.
+- **Formato de download**, no menu **⋯** das Gravações: **MP4**, que abre em qualquer programa, ou **Original**, o arquivo como o equipamento manda (.h264 ou .h265). A escolha vale para os próximos vídeos; quem já está na fila segue no formato em que entrou.
+- **O original baixado toca no app**, com capa e prévia, sem falar com o equipamento.
+- **Juntar em 1 arquivo**: em Arquivos, **Expandir**, escolha dois ou mais vídeos e faça um arquivo só, na ordem do horário, em MP4 ou no original. Se algum não chegar, nada sai pela metade, e **Tentar de novo** pede só o que falta.
+- **Tocar direto da lista Downloads**: cada vídeo pronto, sozinho ou junto, tem um botão **▶** ao lado da lupa do Finder. Se ele é de outra câmera ou de outro dia, o app vai até lá.
+- **Baixar de novo no formato que quiser**: no vídeo que já está no Mac, o menu oferece **MP4** e **H.264/H.265**, sem mudar a escolha dos próximos.
+- **Onde está e em que formato**: na lista Arquivos, um disco marca o vídeo que já está no Mac, com o formato ao lado (MP4, H.264 ou H.265), e uma nuvem marca o que só está no equipamento. O tipo da gravação foi para o lado do horário.
+
 ## 2.1.0 — 30/12/2026
 
 **Downloads que não se perdem e uma interface mais leve.** Os downloads continuam de onde pararam, as Configurações ficaram compactas e acompanham a janela, e o app inteiro ganhou letras, menus e cores mais discretos.

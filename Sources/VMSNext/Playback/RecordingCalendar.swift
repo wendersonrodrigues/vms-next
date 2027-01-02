@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Gravações já baixadas neste Mac (câmera, arquivo, dia/horário e onde o MP4 ficou), em
+/// Gravações já baixadas neste Mac (câmera, arquivo, dia/horário e onde o arquivo ficou), em
 /// ~/Library/Application Support/VMSNext/downloaded-recordings.json. Só contam as que o arquivo ainda existe.
 @MainActor
 final class DownloadedRecordings: ObservableObject {
@@ -16,6 +16,8 @@ final class DownloadedRecordings: ObservableObject {
         var photo: Bool? = nil
         /// Hora da gravação em cada ponto do MP4 (nil = baixado antes de ela ser guardada).
         var times: RecordingTimeMap? = nil
+        /// nil = MP4, o dos arquivos antigos.
+        var format: DownloadFormat? = nil
 
         var key: String { DownloadedRecordings.key(cameraID, begin, stream: stream ?? 0, photo: photo ?? false) }
     }
@@ -57,10 +59,10 @@ final class DownloadedRecordings: ObservableObject {
         }
     }
 
-    func mark(_ recording: Recording, camera: Camera, url: URL, times: RecordingTimeMap? = nil) {
+    func mark(_ recording: Recording, camera: Camera, url: URL, times: RecordingTimeMap? = nil, format: DownloadFormat? = nil) {
         items[Self.key(recording, camera)] = Item(cameraID: camera.id, fileName: recording.fileName,
                                                   begin: recording.begin, end: recording.end, path: url.path,
-                                                  stream: recording.stream, photo: recording.isPhoto, times: times)
+                                                  stream: recording.stream, photo: recording.isPhoto, times: times, format: format)
         save()
     }
 
@@ -72,6 +74,14 @@ final class DownloadedRecordings: ObservableObject {
     }
 
     func times(of recording: Recording, camera: Camera) -> RecordingTimeMap? { items[Self.key(recording, camera)]?.times }
+
+    /// O formato do arquivo no Mac, como a lista mostra. Não olha o disco.
+    func formatName(of recording: Recording, camera: Camera) -> String? {
+        guard let item = items[Self.key(recording, camera)] else { return nil }
+        // Pela extensão: é ela que diz o codec do original.
+        let ext = (item.path as NSString).pathExtension.uppercased()
+        return ["H264": "H.264", "H265": "H.265"][ext] ?? ext
+    }
 
     /// Baixada quando ainda estava gravando: o arquivo do equipamento cresceu depois, e vale baixar de novo.
     func isPartial(_ recording: Recording, camera: Camera) -> Bool {

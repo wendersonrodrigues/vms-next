@@ -150,7 +150,7 @@ struct PreferencesView: View {
                       detail: String(localized: "Fotos do quadro (ao vivo e gravações) e a captura automática."),
                       url: prefs.photoFolder) { prefs.photoFolder = $0 }
             folderRow(String(localized: "Pasta dos downloads"), original: "Baixar caminho",
-                      detail: String(localized: "Gravações baixadas em MP4."), url: prefs.downloadFolder) { prefs.downloadFolder = $0 }
+                      detail: String(localized: "Gravações baixadas. O formato fica no menu ⋯ das Gravações."), url: prefs.downloadFolder) { prefs.downloadFolder = $0 }
             CompactToggle(String(localized: "Perguntar onde salvar cada arquivo"), isOn: $prefs.askWhereToSave,
                           detail: String(localized: "Desligado, as fotos e os downloads vão direto para as pastas acima."))
             FieldPair {

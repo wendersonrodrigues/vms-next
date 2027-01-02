@@ -12,6 +12,8 @@ struct FilesTable: View {
     let onPlay: (Recording) -> Void
 
     @ObservedObject var queue: DownloadQueue
+    /// O dos próximos downloads.
+    let format: DownloadFormat
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -64,14 +66,27 @@ struct FilesTable: View {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                 }
-                Button("Baixar de novo") { browser.download(recording, camera: camera, again: true) }
+                DownloadAgainButtons(isPhoto: recording.isPhoto) {
+                    browser.download(recording, camera: camera, again: true, format: $0)
+                }
             } else {
-                Button(recording.isPhoto ? "Baixar a foto" : "Baixar em MP4") { browser.download(recording, camera: camera) }
+                Button(recording.isPhoto ? String(localized: "Baixar a foto") : format.downloadTitle) { browser.download(recording, camera: camera) }
             }
         } else if recordings.count > 1 {
             let missing = missing(in: Set(recordings.map(\.id)))
             Button("Baixar \(missing.count)") { download(missing) }
                 .disabled(missing.isEmpty)
+            mergeButton(recordings)
+        }
+    }
+
+    /// Só com dois vídeos ou mais (fotos não contam). Os que já estão no Mac entram também.
+    @ViewBuilder
+    private func mergeButton(_ recordings: [Recording]) -> some View {
+        let videos = MergeGroup.mergeable(recordings)
+        if let camera, !videos.isEmpty {
+            Button("Juntar em 1 arquivo") { queue.addMerged(videos, camera: camera, format: format) }
+                .help("Baixa \(videos.count) vídeos e faz um arquivo só, na ordem do horário, em \(format.label)")
         }
     }
 
@@ -93,7 +108,7 @@ struct FilesTable: View {
     /// Vários de uma vez: nunca abre o Finder, porque o que já está no Mac fica de fora.
     private func download(_ recordings: [Recording]) {
         guard let camera else { return }
-        queue.add(recordings.filter { !$0.isPhoto }, camera: camera)
+        queue.add(recordings.filter { !$0.isPhoto }, camera: camera, format: format)
         browser.downloadPhotos(recordings.filter(\.isPhoto), camera: camera)
     }
 
@@ -106,6 +121,7 @@ struct FilesTable: View {
                 .monospacedDigit()
             Spacer(minLength: 0)
             Button("Limpar") { files.picked = [] }
+            mergeButton(chosen)
             Button("Baixar \(missing.count)") { download(missing) }
                 .buttonStyle(.appProminent)
                 .disabled(missing.isEmpty)
@@ -128,45 +144,21 @@ private struct FileStatus: View {
     @ObservedObject var queue: DownloadQueue
 
     var body: some View {
-        if let job = queue.job(for: recording, camera: camera) {
-            if job.state == .running {
-                RunningStatus(job: job)
-            } else if case .retrying = job.state {
-                Text("Vai tentar de novo").foregroundStyle(Theme.warning)
-            } else if queue.waitsForVideo(job) {
-                Text("Espera o vídeo").foregroundStyle(.secondary)
-            } else {
-                Text("Na fila, \(queue.position(of: job) ?? 1)º").foregroundStyle(.secondary)
-            }
-        } else if downloaded.downloadedFiles(in: day, camera: camera).contains(recording.fileName) {
-            if downloaded.grew(recording, camera: camera) {
-                Text("Incompleto").foregroundStyle(Theme.warning)
-            } else {
-                Text("No Mac").foregroundStyle(Theme.success)
-            }
-        } else if let job = queue.failedJob(for: recording, camera: camera), case let .failed(failure) = job.state {
-            // Sem isto, o que falhou voltaria a parecer nunca baixado.
-            let reason = DownloadRowContent.of(.failed(failure), progress: job.progress, speed: nil, remainingBytes: 0,
-                                               seconds: nil, position: nil, waitsForVideo: false,
-                                               canRetry: queue.canRetry(job)).text
-            Label("Falhou", systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(Theme.warning)
-                .help(reason)
-                .accessibilityLabel("Falhou")
-                .accessibilityHint(reason)
+        let request = FileRequest(recording, camera: camera, queue: queue)
+        let saved = downloaded.downloadedFiles(in: day, camera: camera).contains(recording.fileName)
+        let partial = saved && downloaded.grew(recording, camera: camera)
+        let format = downloaded.formatName(of: recording, camera: camera).map { " · \($0)" } ?? ""
+        if let job = request.job {
+            // Só esta célula acompanha o andamento, que muda a toda hora.
+            Watching(object: job) { FileSituationText(situation: request.situation(saved: saved, partial: partial)) }
+        } else if partial {
+            Text(String(localized: "Incompleto") + format).foregroundStyle(Theme.warning)
+        } else if saved {
+            Text(String(localized: "No Mac") + format).foregroundStyle(Theme.success)
+        } else if request.failed != nil {
+            FileSituationText(situation: request.situation(saved: saved, partial: partial), reason: request.reason)
         } else {
             Text(FilesPanel.origin(camera)).foregroundStyle(.secondary)
         }
-    }
-}
-
-/// Só esta célula acompanha o andamento, que muda a toda hora.
-private struct RunningStatus: View {
-    @ObservedObject var job: RecordingDownload
-
-    var body: some View {
-        Text("Baixando \(DownloadText.percent(job.progress))%")
-            .monospacedDigit()
-            .accessibilityLabel("Baixando \(DownloadText.step(job.progress))%")
     }
 }

@@ -512,7 +512,7 @@
 "Gravação no Mac parada: disco do Mac com pouco espaço (reserva de %lld MB)" = "Recording on the Mac stopped: the Mac's disk is low on space (%lld MB reserve)";
 "Gravação parada" = "Recording stopped";
 "Gravações" = "Recordings";
-"Gravações baixadas em MP4." = "Recordings downloaded as MP4.";
+"Gravações baixadas. O formato fica no menu ⋯ das Gravações." = "Downloaded recordings. The format is in the ⋯ menu of Recordings.";
 "Gravações de" = "Recordings of";
 "Gravações e eventos" = "Recordings and events";
 "Gravações: escolha a câmera na lista e o dia; a busca é automática. Dá para baixar em MP4 e tirar foto do quadro." = "Recordings: choose the camera in the list and the day; the search is automatic. You can download as MP4 and take a frame photo.";
@@ -1377,7 +1377,7 @@
 "PTZ: o botão PTZ do quadro abre o controle no pé da lista de câmeras, com setas, zoom, foco, presets e ronda." = "PTZ: the tile's PTZ button opens the control at the bottom of the camera list, with arrows, zoom, focus, presets and tours.";
 "Escolha a câmera na lista: a linha do tempo mostra o dia, com uma faixa e uma cor por tipo (alarme, movimento, manual, contínua). Num trecho que já está no Mac, o clique toca daquele ponto. No que ainda está no equipamento, o primeiro clique toca do início e o segundo vai ao ponto." = "Choose the camera in the list: the timeline shows the day, with one lane and color per type (alarm, motion, manual, continuous). In a clip already on the Mac, a click plays from that point. In one still on the device, the first click plays from the start and the second goes to the point.";
 "As setas ‹ › de cada tipo levam ao trecho anterior ou ao próximo. A data abre o calendário, que marca os dias com gravação e os dias com vídeo baixado." = "Each type's ‹ › arrows go to the previous or next clip. The date opens the calendar, which marks days with recordings and days with downloaded videos.";
-"Baixar salva em MP4 direto na pasta das Preferências; os baixados ficam com o selo No Mac. Tags marcam vídeos para achar depois, de qualquer dia." = "Download saves an MP4 straight to the folder set in Preferences; downloaded clips get the On this Mac badge. Tags mark videos to find later, from any day.";
+"Baixar salva direto na pasta das Preferências; os baixados mostram o ícone de disco e o formato do arquivo, e a nuvem marca os que só estão no equipamento. Formato de download, no menu ⋯, escolhe entre MP4, que abre em qualquer programa, e o original do equipamento (.h264 ou .h265). Tags marcam vídeos para achar depois, de qualquer dia." = "Download saves straight to the folder set in Preferences; downloaded clips show the disk icon and the file format, and the cloud marks those that are only on the device. Download format, in the ⋯ menu, chooses between MP4, which opens in any program, and the device's original (.h264 or .h265). Tags mark videos to find later, from any day.";
 "Câmera sem cartão que grava no NVR: Editar câmera → Gravações → NVR (ou Cartão e NVR, com a chave para trocar)." = "Camera without a memory card that records to the NVR: Edit camera → Recordings → NVR (or Memory card and NVR, with a switch).";
 "Eventos e alertas" = "Events and alerts";
 "Antes de avisar, a IA do Mac (Vision, sem internet) analisa a foto do alerta e diz o que apareceu: pessoa, veículo, animal. Movimento sem nada vira provável falso alarme." = "Before alerting, the Mac's AI (Vision, no internet) analyzes the alert photo and says what appeared: person, vehicle, animal. Motion with nothing becomes a likely false alarm.";
@@ -1925,8 +1925,8 @@
 
 /* Ajuda: Gravações (etapa 3) */
 "Quando um trecho acaba, o próximo toca sozinho. Se houver um intervalo sem gravação, o botão Continuar leva ao trecho seguinte ou ao dia seguinte." = "When a clip ends, the next one plays by itself. If there is a gap with no recording, the Continue button goes to the next clip or the next day.";
-"Arquivos abre a lista do dia ao lado do vídeo. Em Expandir, ela vira uma tabela: escolha vários com ⌘ ou ⇧ e clique em Baixar." = "Files opens the day's list next to the video. Expand turns it into a table: choose several with ⌘ or ⇧ and click Download.";
-"Os downloads esperam numa fila, um por vez em cada equipamento; os canais de um NVR dividem a mesma vez. Se a conexão cai, o app tenta de novo sozinho e continua de onde parou. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado." = "Downloads wait in a queue, one at a time per device; the channels of an NVR share the same turn. If the connection drops, the app tries again by itself and continues from where it stopped. The Downloaded button shows only what is already on the Mac, even with the device off.";
+"Arquivos abre a lista do dia ao lado do vídeo. Em Expandir, ela vira uma tabela: escolha vários com ⌘ ou ⇧ e clique em Baixar, ou em Juntar em 1 arquivo para fazer um vídeo só com eles, na ordem do horário." = "Files opens the day's list next to the video. Expand turns it into a table: choose several with ⌘ or ⇧ and click Download, or Join into 1 file to make a single video with them, in time order.";
+"Os downloads esperam numa fila, um por vez em cada equipamento; os canais de um NVR dividem a mesma vez. A lista mostra o lugar, a porcentagem e o formato de cada vídeo; clique no ícone para cancelar. Pronto, o ▶ toca o arquivo no app e a lupa mostra no Finder. Se a conexão cai, o app tenta de novo sozinho e continua de onde parou. O botão Baixados mostra só o que já está no Mac, mesmo com o equipamento desligado." = "Downloads wait in a queue, one at a time per device; the channels of an NVR share the same turn. The list shows the place, percentage and format of each video; click the icon to cancel. When done, ▶ plays the file in the app and the magnifier shows it in Finder. If the connection drops, the app tries again by itself and continues from where it stopped. The Downloaded button shows only what is already on the Mac, even with the device off.";
 "Uma tag colocada com o vídeo aberto marca também aquele segundo. Clique na marca na linha do tempo para tocar dali; o botão direito tira a marca." = "A tag added while a video is open also marks that second. Click the mark on the timeline to play from there; right-click to remove it.";
 "O que você assiste fica guardado até a próxima abertura do app, e rever não busca de novo no equipamento. O limite fica em Preferências, Arquivos." = "What you watch is kept until the app is next opened, and watching it again doesn't fetch it from the device. The limit is in Preferences, Files.";
 
@@ -2207,7 +2207,7 @@
 "Lista de câmeras importada: %lld nova(s)" = "Camera list imported: %lld new";
 "Conversa iniciada" = "Talk started";
 "Download de foto: %@" = "Photo download: %@";
-"Download de gravação: %@.mp4" = "Recording download: %@.mp4";
+"Download de gravação: %@ (%@)" = "Recording download: %@ (%@)";
 "Disco: %@" = "Disk: %@";
 "Wi-Fi desligado" = "Wi-Fi off";
 "Wi-Fi trocado para %@" = "Wi-Fi changed to %@";
@@ -2305,7 +2305,7 @@
 "Andamento dos downloads" = "Download progress";
 "A foto está na fila deste equipamento" = "The photo is in this device's queue";
 "Vai tentar de novo" = "Will retry";
-"Espera o vídeo" = "Waiting for video";
+"espera o vídeo" = "waiting for the video";
 "Falhou" = "Failed";
 "Clique de novo para ir a este ponto" = "Click again to go to this point";
 
@@ -2346,3 +2346,33 @@
 "Tempo em cada tela" = "Time on each screen";
 "Colunas" = "Columns";
 "Linhas" = "Rows";
+
+/* Formato de download */
+"Original" = "Original";
+"Concluir" = "Done";
+"Baixar o original" = "Download the original";
+"O app não reconheceu o formato deste vídeo." = "The app did not recognize this video's format.";
+"Formato de download" = "Download format";
+"Formato de download: %@…" = "Download format: %@…";
+"Abre em qualquer programa. A imagem é a mesma do equipamento, sem recomprimir." = "Opens in any program. The picture is the same as the device's, without recompressing.";
+"Original (H.264/H.265)" = "Original (H.264/H.265)";
+"O arquivo como o equipamento manda, em .h264 ou .h265. Nem todo programa abre; o VMS Next Player abre." = "The file as the device sends it, in .h264 or .h265. Not every program opens it; VMS Next Player does.";
+"Vale para os próximos vídeos. Quem já está na fila segue no formato em que entrou, e as fotos não mudam." = "Applies to the next videos. Those already in the queue keep the format they came in with, and photos do not change.";
+"Juntando %lld vídeos" = "Joining %lld videos";
+"na fila, %lldº" = "queued, no. %lld";
+"tenta de novo em %lld s" = "retrying in %lld s";
+"%lld vídeos juntos" = "%lld videos joined";
+"Cancelar o grupo inteiro" = "Cancel the whole group";
+"junto" = "joined";
+"Recebido" = "Received";
+"%@ %@ a %@ junto" = "%@ %@ to %@ joined";
+"Sem espaço no Mac para juntar os vídeos: é preciso o dobro do tamanho deles. Libere espaço e tente de novo." = "Not enough space on the Mac to join the videos: twice their size is needed. Free up space and try again.";
+"Junção de %lld gravações: %@ (%@)" = "Joining %lld recordings: %@ (%@)";
+"Juntar em 1 arquivo" = "Join into 1 file";
+"Baixa %lld vídeos e faz um arquivo só, na ordem do horário, em %@" = "Downloads %lld videos and makes a single file, in time order, in %@";
+"A imagem muda de formato entre estes vídeos, e eles não cabem num arquivo só. Baixe os vídeos separados." = "The picture changes format between these videos, so they cannot go in a single file. Download the videos separately.";
+"Baixar de novo em MP4" = "Download again as MP4";
+"Baixar de novo em H.264/H.265" = "Download again as H.264/H.265";
+"O arquivo não abriu." = "The file did not open.";
+"O arquivo não está mais na pasta em que foi salvo." = "The file is no longer in the folder where it was saved.";
+"Ainda não está no Mac" = "Not on this Mac yet";

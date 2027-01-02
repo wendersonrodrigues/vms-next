@@ -9,6 +9,8 @@ final class CachedSegment: @unchecked Sendable {
     private static let noticeEvery = 8 * 1_048_576
 
     let url: URL
+    /// Arquivo do usuário: nada daqui escreve nele nem o apaga.
+    let isOriginal: Bool
     private let lock = NSLock()
     private let onGrow: @Sendable (CachedSegment) -> Void
     private let onFinish: @Sendable (CachedSegment) -> Void
@@ -33,9 +35,29 @@ final class CachedSegment: @unchecked Sendable {
         let created = open(url.path, O_RDWR | O_CREAT | O_EXCL, 0o600)
         guard created >= 0 else { return nil }
         file = created
+        isOriginal = false
         self.url = url
         self.onGrow = onGrow
         self.onFinish = onFinish
+    }
+
+    /// Um vídeo original já baixado, inteiro e só para leitura. Lê o arquivo todo: fora da principal.
+    /// nil = não abriu ou não tem nenhum quadro-chave. Fica aberto enquanto existir.
+    init?(original url: URL, recordingEnd: Date) {
+        let opened = open(url.path, O_RDONLY)
+        guard opened >= 0 else { return nil }
+        guard let found = OriginalFile.index(of: opened) else {
+            close(opened)
+            return nil
+        }
+        file = opened
+        index = found
+        current = .ended
+        end = recordingEnd
+        isOriginal = true
+        self.url = url
+        onGrow = { _ in }
+        onFinish = { _ in }
     }
 
     deinit { if file >= 0 { close(file) } }
@@ -45,6 +67,7 @@ final class CachedSegment: @unchecked Sendable {
     /// Primeiro e último quadro-chave.
     var firstTime: Date? { lock.withLock { index.keys.first?.time } }
     var lastTime: Date? { lock.withLock { index.keys.last?.time } }
+    var hasAudio: Bool { lock.withLock { index.hasAudio } }
     /// Fim da gravação quando o trecho terminou de chegar.
     var recordingEnd: Date? { lock.withLock { current == .ended ? end : nil } }
 
@@ -72,7 +95,7 @@ final class CachedSegment: @unchecked Sendable {
     /// Reserva o trecho para uma transmissão; false = outra já escreve nele. `finish` solta.
     func claim() -> Bool {
         lock.withLock {
-            guard !claimed else { return false }
+            guard !claimed, !isOriginal else { return false }
             claimed = true
             return true
         }
@@ -102,7 +125,7 @@ final class CachedSegment: @unchecked Sendable {
     func resume(with data: Data) -> Bool {
         var grew = false
         let found: Bool = lock.withLock {
-            guard !discarded, current != .noSpace else { return false }
+            guard !isOriginal, !discarded, current != .noSpace else { return false }
             if current == .receiving {
                 grew = write(data)
                 return true
@@ -156,6 +179,7 @@ final class CachedSegment: @unchecked Sendable {
 
     /// Apaga o arquivo do disco. Quem já está com o trecho aberto continua lendo.
     func discard() {
+        guard !isOriginal else { return }
         lock.withLock {
             // Sem o nome, só o descritor aberto ainda alcança os bytes.
             _ = openFile()
@@ -175,7 +199,7 @@ final class CachedSegment: @unchecked Sendable {
 
     /// Com a trava.
     private func closeIfIdle() {
-        guard file >= 0, current != .receiving, !discarded else { return }
+        guard file >= 0, current != .receiving, !discarded, !isOriginal else { return }
         close(file)
         file = -1
     }

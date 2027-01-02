@@ -23,6 +23,8 @@ struct TimelinePanel: View {
     @ObservedObject var measure: CoverMeasure
     @ObservedObject var covers: DayCovers
     @ObservedObject private var queue = DownloadQueue.shared
+    /// O formato de download, no menu ⋯.
+    @ObservedObject private var preferences = AppPreferences.shared
     let cameras: TimelineCameras
     /// Altura da tela de Gravações: decide os tamanhos e quando as faixas dos canais rolam.
     let areaHeight: CGFloat
@@ -164,6 +166,7 @@ struct TimelinePanel: View {
                 Text(player.info)
             }
             .disabled(player.info.isEmpty)
+            Button("Formato de download: \(preferences.recordingFormat.label)…") { popovers.format = true }
             Button("Diagnóstico da busca…") { onDiagnose() }
                 .disabled(camera == nil || browser.searching)
             Button("Medir miniaturas…") { onMeasure() }
@@ -175,6 +178,9 @@ struct TimelinePanel: View {
         .fixedSize()
         .help("Mais opções")
         .accessibilityLabel("Mais opções")
+        .sheet(isPresented: $popovers.format) {
+            DownloadFormatSheet(format: $preferences.recordingFormat).sheetControls()
+        }
     }
 
     /// Há o que medir e o equipamento está livre.

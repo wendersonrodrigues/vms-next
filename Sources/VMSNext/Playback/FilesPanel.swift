@@ -119,11 +119,15 @@ struct FilesPanel: View {
     let onPlay: (Recording) -> Void
     /// Clique na barra fina de um baixado.
     let onPlayFrom: (Recording, Date) -> Void
+    /// Toca um arquivo da lista Downloads, de qualquer câmera e dia.
+    let onPlayFile: (PlayableFile) -> Void
     let onClose: () -> Void
     // Os de sempre; os testes passam os deles.
     @ObservedObject var previews = RecordingPreviews.shared
     var queue = DownloadQueue.shared
     var dayFormat = AppPreferences.shared.dayFormat
+    /// O dos próximos downloads.
+    var format = AppPreferences.shared.recordingFormat
     /// Lista ao lado escondida sob a tabela: continua montada, mas não responde a nada.
     var covered = false
 
@@ -138,7 +142,7 @@ struct FilesPanel: View {
             filters
             Divider()
             content
-            DownloadsList(queue: queue)
+            DownloadsList(queue: queue, onPlay: onPlayFile)
         }
         .background(Theme.sidebar)
         // `disabled` tira o foco do teclado; a opacidade zero, o desenho e as dicas.
@@ -259,7 +263,7 @@ struct FilesPanel: View {
         } else if expanded {
             if gate.ready {
                 FilesTable(browser: browser, downloaded: downloaded, files: files, list: list, camera: camera,
-                           onPlay: onPlay, queue: queue)
+                           onPlay: onPlay, queue: queue, format: format)
             } else {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -281,11 +285,18 @@ struct FilesPanel: View {
         let saved = camera.map { downloaded.downloadedFiles(in: browser.recordings, camera: $0) } ?? []
         return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: Space.xxs) {
-                    ForEach(list) { recording in row(recording, saved: saved.contains(recording.fileName)).id(recording.id) }
+                // Os lugares na fila mudam sem redesenhar o painel; a porcentagem, só a linha que baixa.
+                Watching(object: queue.places) {
+                    LazyVStack(spacing: Space.xxs) {
+                        // O pedido vai junto com a gravação: só assim a linha é refeita quando ele muda.
+                        ForEach(items) { item in
+                            row(item.recording, saved: saved.contains(item.recording.fileName), request: item.request)
+                                .id(item.id)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, Space.xs)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, Space.xs)
             }
             .onHover { files.hovering = $0 && !covered }
             .onDisappear { files.hovering = false }
@@ -302,29 +313,48 @@ struct FilesPanel: View {
         }
     }
 
-    private func row(_ recording: Recording, saved: Bool) -> some View {
+    private struct Item: Identifiable {
+        let recording: Recording
+        let request: FileRequest?
+        var id: Recording.ID { recording.id }
+    }
+
+    private var items: [Item] {
+        list.map { recording in
+            Item(recording: recording, request: camera.map { FileRequest(recording, camera: $0, queue: queue) })
+        }
+    }
+
+    private func row(_ recording: Recording, saved: Bool, request: FileRequest?) -> some View {
         let partial = saved && (camera.map { downloaded.grew(recording, camera: $0) } ?? false)
         return FileRow(recording: recording, selected: browser.selected == recording.id,
                        downloaded: saved, partial: partial,
+                       savedFormat: saved ? camera.flatMap { downloaded.formatName(of: recording, camera: $0) } : nil,
                        cover: camera.flatMap { previews.cover(of: recording, camera: $0) },
                        camera: camera,
+                       request: request, format: format,
                        onPlay: { play(recording) },
                        onPlayFrom: { onPlayFrom(recording, $0) },
-                       onDownload: { again in if let camera { browser.download(recording, camera: camera, again: again) } },
-                       onReveal: { reveal(recording) })
+                       onDownload: { if let camera { browser.download(recording, camera: camera) } },
+                       onDownloadAgain: { downloadAgain(recording, $0) },
+                       onReveal: { reveal(recording) },
+                       onCancel: { queue.cancel($0) },
+                       onRetry: { queue.retry($0) })
             .contextMenu {
                 Button(recording.isPhoto ? "Abrir" : "Reproduzir") { play(recording) }
                 if saved {
                     Button("Mostrar no Finder") { reveal(recording) }
-                    Button("Baixar de novo") {
-                        if let camera { browser.download(recording, camera: camera, again: true) }
-                    }
+                    DownloadAgainButtons(isPhoto: recording.isPhoto) { downloadAgain(recording, $0) }
                 } else {
-                    Button(recording.isPhoto ? "Baixar a foto" : "Baixar em MP4") {
+                    Button(recording.isPhoto ? String(localized: "Baixar a foto") : format.downloadTitle) {
                         if let camera { browser.download(recording, camera: camera) }
                     }
                 }
             }
+    }
+
+    private func downloadAgain(_ recording: Recording, _ format: DownloadFormat?) {
+        if let camera { browser.download(recording, camera: camera, again: true, format: format) }
     }
 
     /// Só no clique procura o arquivo; se ele sumiu, não faz nada.
@@ -340,6 +370,22 @@ struct FilesPanel: View {
     }
 }
 
+/// "Baixar de novo" nos menus de um arquivo que já está no Mac: um vídeo escolhe o formato, uma foto só tem um.
+struct DownloadAgainButtons: View {
+    let isPhoto: Bool
+    let action: (DownloadFormat?) -> Void
+
+    var body: some View {
+        if isPhoto {
+            Button("Baixar de novo") { action(nil) }
+        } else {
+            ForEach(DownloadFormat.allCases, id: \.self) { format in
+                Button(format.againTitle) { action(format) }
+            }
+        }
+    }
+}
+
 /// Uma linha do painel: o trecho (clicar toca) e o botão de baixar.
 private struct FileRow: View {
     let recording: Recording
@@ -347,14 +393,38 @@ private struct FileRow: View {
     let downloaded: Bool
     /// Baixada enquanto ainda gravava: o arquivo do equipamento cresceu depois.
     let partial: Bool
+    /// O formato do arquivo no Mac.
+    let savedFormat: String?
     /// Capa já na memória; sem ela, o ícone do tipo.
     let cover: NSImage?
     let camera: Camera?
+    /// O pedido desta gravação na fila; nil sem câmera.
+    let request: FileRequest?
+    /// O dos próximos downloads.
+    let format: DownloadFormat
     let onPlay: () -> Void
     let onPlayFrom: (Date) -> Void
     /// Baixar (again = outra cópia de um arquivo já baixado).
-    let onDownload: (_ again: Bool) -> Void
+    let onDownload: () -> Void
+    let onDownloadAgain: (DownloadFormat?) -> Void
     let onReveal: () -> Void
+    let onCancel: (RecordingDownload) -> Void
+    let onRetry: (RecordingDownload) -> Void
+
+    private var situation: FileSituation {
+        request?.situation(saved: downloaded, partial: partial)
+            ?? FileSituation(text: nil, spoken: nil, icon: downloaded && !partial ? .done : .download)
+    }
+
+    /// Com um download em andamento, acompanha só ele.
+    @ViewBuilder
+    private func following<Content: View>(@ViewBuilder _ content: @escaping (FileSituation) -> Content) -> some View {
+        if let job = request?.job {
+            Watching(object: job) { content(situation) }
+        } else {
+            content(situation)
+        }
+    }
 
     var body: some View {
         VStack(spacing: Space.xxs) {
@@ -376,21 +446,20 @@ private struct FileRow: View {
                 HStack(spacing: 10) {
                     thumbnail.modifier(ExpandsOnHover(recording: recording, camera: camera, cover: cover, downloaded: downloaded))
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                             Text(recording.begin.formatted(date: .omitted, time: .standard)).fontWeight(.semibold)
-                            Spacer(minLength: Space.xs)
+                                .layoutPriority(1)
+                            Text(recording.kind.label).font(.caption).foregroundStyle(.secondary)
+                                // Com mais de uma hora, a duração toma o lugar: encolhe um pouco antes de cortar.
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
                             if !recording.isPhoto {
                                 Text(FilesSummary.duration(recording.end.timeIntervalSince(recording.begin)))
                                     .foregroundStyle(.secondary)
+                                    .layoutPriority(1)
                             }
                         }
-                        HStack(spacing: Space.xs) {
-                            Text(recording.kind.label).foregroundStyle(.secondary)
-                            badge
-                            Spacer(minLength: Space.xs)
-                            Text(FilesSummary.size(sizeKB: recording.sizeKB)).foregroundStyle(.secondary)
-                        }
-                        .font(.caption)
+                        following(details).font(.caption)
                     }
                     .lineLimit(1)
                     .monospacedDigit()
@@ -399,7 +468,43 @@ private struct FileRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            downloadButton
+            // O menu do ✓ é mais largo que os outros ícones: a mesma largura alinha as linhas.
+            following(actionButton).frame(width: 18)
+        }
+    }
+
+    /// Onde o vídeo está e, ao lado, o formato do arquivo no Mac ou a situação do pedido.
+    @ViewBuilder
+    private func details(_ situation: FileSituation) -> some View {
+        let size = Text(FilesSummary.size(sizeKB: recording.sizeKB)).foregroundStyle(.secondary)
+        if situation.text != nil {
+            // Uma falha já tem o triângulo dela.
+            let status = HStack(spacing: Space.xs) {
+                if situation.icon != .retry, situation.icon != .warning { place }
+                FileSituationText(situation: situation, reason: request?.reason)
+            }
+            // Sem largura para os dois, sai o tamanho.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                    status.fixedSize()
+                    Spacer(minLength: Space.xs)
+                    size
+                }
+                HStack(spacing: 0) {
+                    status
+                    Spacer(minLength: 0)
+                }
+            }
+        } else {
+            HStack(spacing: Space.xs) {
+                place
+                if downloaded {
+                    Text([partial ? String(localized: "Incompleto") : nil, savedFormat].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(partial ? Theme.warning : Theme.success)
+                }
+                Spacer(minLength: Space.xs)
+                size
+            }
         }
     }
 
@@ -420,28 +525,36 @@ private struct FileRow: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var badge: some View {
-        if partial {
-            Label("Incompleto", systemImage: "clock.arrow.circlepath")
-                .foregroundStyle(Theme.warning)
-                .help("Baixado enquanto ainda gravava; baixe de novo para ter o trecho todo")
+    /// No Mac ou só no equipamento: o nome aparece com o mouse em cima.
+    private var place: some View {
+        let (icon, color, help): (String, Color, LocalizedStringKey) = if partial {
+            ("clock.arrow.circlepath", Theme.warning, "Baixado enquanto ainda gravava; baixe de novo para ter o trecho todo")
         } else if downloaded {
-            // Selo "No Mac": este vídeo já está baixado aqui.
-            Label("No Mac", systemImage: "internaldrive.fill")
-                .foregroundStyle(Theme.success)
-                .help("Já baixado no Mac")
-                .accessibilityLabel("Já baixado no Mac")
+            ("internaldrive.fill", Theme.success, "Já baixado no Mac")
+        } else {
+            ("cloud", .secondary, "Ainda não está no Mac")
         }
+        return Image(systemName: icon)
+            .foregroundStyle(color)
+            // Nuvem e disco têm larguras diferentes: o texto ao lado fica alinhado.
+            .frame(width: 18)
+            .contentShape(Rectangle())
+            .help(help)
+            .accessibilityLabel(help)
     }
 
-    /// Baixar direto da lista; já baixado, o menu tem "Mostrar no Finder" e "Baixar de novo".
+    private var cancelHelp: LocalizedStringKey {
+        request?.joined == true ? "Cancelar o grupo inteiro" : "Cancelar o download"
+    }
+
+    /// Baixar, cancelar ou tentar de novo, direto da lista; já baixado, o menu tem "Mostrar no Finder" e "Baixar de novo" em cada formato.
     @ViewBuilder
-    private var downloadButton: some View {
-        if downloaded && !partial {
+    private func actionButton(_ situation: FileSituation) -> some View {
+        switch situation.icon {
+        case .done:
             Menu {
                 Button("Mostrar no Finder", action: onReveal)
-                Button("Baixar de novo") { onDownload(true) }
+                DownloadAgainButtons(isPhoto: recording.isPhoto, action: onDownloadAgain)
             } label: {
                 Image(systemName: "checkmark.circle")
             }
@@ -451,11 +564,28 @@ private struct FileRow: View {
             .foregroundStyle(Theme.success)
             .help("Já baixado: mostrar no Finder ou baixar de novo")
             .accessibilityLabel("Opções do arquivo baixado")
-        } else {
-            Button { onDownload(false) } label: { Image(systemName: "arrow.down.circle") }
+        case .download:
+            Button(action: onDownload) { Image(systemName: "arrow.down.circle") }
                 .buttonStyle(.borderless)
-                .help(partial ? "Baixar de novo, com o trecho todo" : (recording.isPhoto ? "Baixar a foto" : "Baixar em MP4"))
+                .help(partial ? String(localized: "Baixar de novo, com o trecho todo")
+                    : (recording.isPhoto ? String(localized: "Baixar a foto") : format.downloadTitle))
                 .accessibilityLabel(partial ? "Baixar de novo" : "Baixar")
+        case .clock, .ring, .warning:
+            Button { if let job = request?.job { onCancel(job) } } label: {
+                switch situation.icon {
+                case .ring: ProgressRing(value: request?.job?.progress ?? 0)
+                case .warning: Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning)
+                default: Image(systemName: "clock")
+                }
+            }
+            .buttonStyle(.borderless)
+            .help(cancelHelp)
+            .accessibilityLabel(cancelHelp)
+        case .retry:
+            Button { if let job = request?.failed { onRetry(job) } } label: { Image(systemName: "arrow.clockwise.circle") }
+                .buttonStyle(.borderless)
+                .help("Tentar de novo")
+                .accessibilityLabel("Tentar de novo")
         }
     }
 }

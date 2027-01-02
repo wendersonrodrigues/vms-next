@@ -256,7 +256,11 @@ struct ContentView: View {
             PlaybackView(cameraID: store.camera(for: ui.selection)?.id, recorder: selectedRecorder,
                          request: $ui.playbackRequest, fullscreen: $ui.videoFullscreen,
                          part: ui.selection?.part ?? .full,
-                         filesOpen: $ui.filesOpen, filesOverlay: ui.filesOverlay)
+                         filesOpen: $ui.filesOpen, filesOverlay: ui.filesOverlay,
+                         onOpenFile: { file in
+                             ui.selection = .camera(file.camera.id)
+                             ui.playbackRequest = PlaybackRequest(cameraID: file.camera.id, date: file.recording.begin, file: file)
+                         })
                 .navigationTitle("Gravações")
         } else if ui.mode == .events {
             EventsView(center: AlarmCenter.shared, selection: $ui.selection, requested: $ui.requestedAlert,
@@ -682,6 +686,10 @@ struct PlaybackRequest: Equatable {
     let id = UUID()
     let cameraID: Camera.ID
     let date: Date
+    /// Toca este arquivo baixado, em vez de procurar a gravação do momento.
+    var file: PlayableFile?
+
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }
 
 struct RenameRequest {

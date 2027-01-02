@@ -11,6 +11,8 @@ final class PlaybackPopovers: ObservableObject {
     /// Vídeo e instante guardados quando a janelinha de tags abriu; fora da view, para não serem refeitos.
     @Published var tagState: TagPopoverState?
     @Published var adjustment = false
+    /// A janelinha "Formato de download…".
+    @Published var format = false
     /// Câmera com cartão e NVR: de qual buscar agora (começa pelo NVR).
     @Published var useCard = false
     /// Área estreita: data curta, para caber no alto.
@@ -32,6 +34,8 @@ struct PlaybackView: View {
     @Binding var filesOpen: Bool
     /// Janela estreita: o painel fica por cima do vídeo.
     var filesOverlay = false
+    /// Um arquivo da lista Downloads de outra câmera: a janela troca a câmera e devolve o pedido em `request`.
+    let onOpenFile: (PlayableFile) -> Void
 
     @EnvironmentObject private var store: CameraStore
     @StateObject private var browser = RecordingBrowser()
@@ -244,6 +248,7 @@ struct PlaybackView: View {
     private func filesPanel(expanded: Bool) -> FilesPanel {
         FilesPanel(browser: browser, downloaded: downloaded, files: files, recordings: shown, camera: camera,
                    expanded: expanded, onPlay: { play($0) }, onPlayFrom: { play($0, from: $1) },
+                   onPlayFile: playFile,
                    onClose: { filesOpen = false }, covered: !expanded && filesExpanded)
     }
 
@@ -323,8 +328,11 @@ struct PlaybackView: View {
     }
 
     private var barDownload: PlayerBarDownload {
-        PlayerBarDownload(isAvailable: downloadTarget != nil, isDownloaded: currentIsDownloaded, isPartial: currentIsPartial) { again in
-            if let target = downloadTarget { browser.download(target.recording, camera: target.camera, again: again) }
+        PlayerBarDownload(isAvailable: downloadTarget != nil, isDownloaded: currentIsDownloaded, isPartial: currentIsPartial,
+                          isPhoto: downloadTarget?.recording.isPhoto == true) {
+            if let target = downloadTarget { browser.download(target.recording, camera: target.camera) }
+        } again: { format in
+            if let target = downloadTarget { browser.download(target.recording, camera: target.camera, again: true, format: format) }
         }
     }
 
@@ -508,6 +516,42 @@ struct PlaybackView: View {
         browser.openLatest { await startVideo(recording, camera: camera, from: RecordingSequence.start(of: recording, at: date)) }
     }
 
+    /// Tocar um arquivo da lista Downloads. Se ele é de outra câmera, a tela vai para ela antes.
+    private func playFile(_ file: PlayableFile) {
+        guard FileManager.default.fileExists(atPath: file.url.path) else {
+            return browser.notify(String(localized: "O arquivo não está mais na pasta em que foi salvo."))
+        }
+        let owner = file.camera.id
+        if camera?.id != owner {
+            if isGroup, groupChannels.contains(where: { $0.id == owner }) {
+                browser.selectChannel(owner)
+            } else if hasBothSources, let selected = selectedCamera,
+                      selected.id == owner || store.linkedChannel(for: selected)?.id == owner {
+                popovers.useCard = selected.id == owner
+            } else if store.cameras.contains(where: { $0.id == owner }) {
+                return onOpenFile(file)
+            }
+        }
+        show(file)
+    }
+
+    /// Com a câmera certa na tela: vai para o dia do arquivo e toca. A busca do dia segue à parte.
+    private func show(_ file: PlayableFile) {
+        // Com a tabela por cima, o vídeo tocaria escondido e pausado.
+        files.expanded = false
+        browser.closePhoto()
+        if browser.photos { browser.photos = false }
+        if browser.stream != file.recording.stream { browser.stream = file.recording.stream }
+        if !Calendar.current.isDate(browser.day, inSameDayAs: file.recording.begin) {
+            browser.alarmMarker = nil
+            browser.day = file.recording.begin
+        }
+        browser.selectWithoutPlaying(file.listed.id)
+        willPlay(file.recording)
+        playerFocused = true
+        browser.openLatest { await startVideo(file.recording, camera: file.camera, file: file) }
+    }
+
     private var sequenceScreen: SequenceController.Screen {
         SequenceController.Screen(browser: browser, player: player, camera: { camera }, shown: { shown },
                                   searchKey: { searchKey }, search: { await searchDay() },
@@ -536,7 +580,7 @@ struct PlaybackView: View {
     /// camada antes de tocar. Mudar isso com um vídeo aberto faria a sessão saltar, e um vídeo pausado voltaria a
     /// tocar: o anterior para antes.
     private func startVideo(_ recording: Recording, camera: Camera, from start: Date? = nil,
-                            paused: Bool = false) async {
+                            paused: Bool = false, file: PlayableFile? = nil) async {
         // O vídeo tem prioridade sobre a geração e a medição.
         dayCovers.covers.videoWillOpen()
         measure.stop()
@@ -549,7 +593,7 @@ struct PlaybackView: View {
                 player.mirrored = mirrored
             }
         }
-        await player.play(recording, camera: camera, from: start, paused: paused)
+        await player.play(recording, camera: camera, from: start, paused: paused, file: file)
     }
 
     /// Antes de tocar: o aviso do horário pedido some e, se o trecho é de outro tipo, anterior e próximo deixam o
@@ -598,10 +642,10 @@ struct PlaybackView: View {
 
     // MARK: - Player
 
-    /// O que o botão Baixar baixa: o vídeo tocando ou a foto aberta.
+    /// O que o botão Baixar baixa: o vídeo tocando ou a foto aberta. O arquivo junto só existe no Mac.
     private var downloadTarget: (recording: Recording, camera: Camera)? {
         if let photo = browser.photoRecording, let camera { return (photo, camera) }
-        if let recording = player.recording, let camera = player.camera { return (recording, camera) }
+        if !player.playsMerged, let recording = player.recording, let camera = player.camera { return (recording, camera) }
         return nil
     }
 
@@ -626,6 +670,7 @@ struct PlaybackView: View {
     private func openRequest() {
         guard let request, request.cameraID == cameraID, let camera else { return }
         self.request = nil
+        if let file = request.file { return show(file) }
         open(camera: camera, at: request.date, exact: false)
     }
 

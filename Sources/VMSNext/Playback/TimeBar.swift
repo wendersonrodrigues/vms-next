@@ -45,7 +45,7 @@ struct TimeBar: View {
                 .font(AppFont.heading)
                 .help("Tempo dentro do vídeo")
             Spacer(minLength: Space.s)
-            if player.isLocal {
+            if player.playsCopy {
                 localSize
             } else {
                 Text(player.waiting ? String(localized: "Carregando \(time) · \(percent)%")
